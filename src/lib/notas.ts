@@ -49,7 +49,7 @@ export function temCobranca(n: { linkPagamento: string | null; pixCopiaECola: st
 
 /** Operacoes oferecidas no formulario. Configuravel: NF_OPERACOES="VENDA=Venda de mercadoria;SERVICO=Servico" */
 export function operacoes(): { codigo: string; nome: string }[] {
-  const raw = process.env.NF_OPERACOES ?? "VENDA=Venda de produto;DIRECTPAY=Tratamento (Direct Pay);BONIFICACAO=Bonificacao";
+  const raw = process.env.NF_OPERACOES?.trim() || "VENDA=Venda de produto;DIRECTPAY=Tratamento (Direct Pay);BONIFICACAO=Bonificacao";
   return raw
     .split(";")
     .map((p) => p.trim())
@@ -193,7 +193,7 @@ export async function cancelarNota(notaId: string, userId: string, motivo: strin
 
 /** Condicoes de pagamento do Protheus oferecidas no formulario. NF_CONDICOES="001=A vista;BOL30=Boleto 30 dias" */
 export function condicoes(): { codigo: string; nome: string }[] {
-  const raw = process.env.NF_CONDICOES ?? "001=A vista;BOL30=Boleto 30 dias;BOL3X=Boleto 30/60/90";
+  const raw = process.env.NF_CONDICOES?.trim() || "001=A vista;BOL30=Boleto 30 dias;BOL3X=Boleto 30/60/90";
   return raw
     .split(";")
     .map((p) => p.trim())
