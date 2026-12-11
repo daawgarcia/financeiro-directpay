@@ -27,6 +27,7 @@ COPY --from=build /app/prisma/migrations ./prisma/migrations
 COPY --from=build /app/prisma/criar-admin.mjs ./prisma/criar-admin.mjs
 COPY --from=build /app/node_modules/bcryptjs ./node_modules/bcryptjs
 COPY --from=prismacli /opt/prisma-cli /opt/prisma-cli
+RUN mkdir -p .next/cache && chown -R app .next/cache
 USER app
 EXPOSE 3000
 CMD ["sh", "-c", "node /opt/prisma-cli/node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma && node prisma/criar-admin.mjs && node server.js"]
