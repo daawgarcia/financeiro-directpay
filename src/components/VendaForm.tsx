@@ -97,7 +97,7 @@ export function VendaForm({
         </label>
         <label className="dp-label">Forma *
           <select className="ea-field" name="formaPagamento" value={forma} onChange={(e) => setForma(e.target.value as "CARTAO" | "PIX")}>
-            <option value="CARTAO">Cartao (Saude Service)</option>
+            <option value="CARTAO">Cartao (Rede ate 12x / Saude Service ate 21x)</option>
             <option value="PIX">Pix (Caixa)</option>
           </select>
         </label>

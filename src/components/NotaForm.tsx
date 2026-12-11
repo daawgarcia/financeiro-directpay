@@ -26,6 +26,7 @@ export type NotaFormValues = {
   formaCobranca?: string;
   parcelasMax?: number;
   emitirQuando?: string;
+  operadoraCartao?: string | null;
   observacoes?: string | null;
   itens?: Item[];
 };
@@ -50,6 +51,8 @@ export function NotaForm({
   const [tipo, setTipo] = useState<"F" | "J">(values.tipoPessoa ?? "F");
   const [forma, setForma] = useState(values.formaCobranca ?? "PROTHEUS");
   const [quando, setQuando] = useState(values.emitirQuando ?? "PAGAMENTO");
+  const [parcelas, setParcelas] = useState(String(values.parcelasMax ?? 1));
+  const [operadora, setOperadora] = useState(values.operadoraCartao ?? "REDE");
   const [itens, setItens] = useState<Item[]>(values.itens?.length ? values.itens : [{ produto: "", descricao: "", quantidade: "1", valorUnitario: "" }]);
   const [end, setEnd] = useState({
     logradouro: values.logradouro ?? "",
@@ -96,7 +99,7 @@ export function NotaForm({
           <select className="ea-field" name="formaCobranca" value={forma} onChange={(e) => setForma(e.target.value)}>
             <option value="PROTHEUS">Boleto ou a vista (condicao do Protheus)</option>
             <option value="PIX">Pix (Caixa)</option>
-            <option value="CARTAO">Cartao (Saude Service)</option>
+            <option value="CARTAO">Cartao (Rede ou Saude Service)</option>
           </select>
         </label>
         {forma === "PROTHEUS" ? (
@@ -116,8 +119,16 @@ export function NotaForm({
         )}
         {forma === "CARTAO" ? (
           <label className="dp-label">Parcelas (maximo) *
-            <select className="ea-field" name="parcelasMax" defaultValue={values.parcelasMax ?? 1}>
+            <select className="ea-field" name="parcelasMax" value={parcelas} onChange={(e) => { setParcelas(e.target.value); setOperadora(Number(e.target.value) <= 12 ? "REDE" : "SAUDE_SERVICE"); }}>
               {Array.from({ length: 21 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x</option>)}
+            </select>
+          </label>
+        ) : null}
+        {forma === "CARTAO" ? (
+          <label className="dp-label">Operadora * <small>ate 12x Rede, acima Saude Service</small>
+            <select className="ea-field" name="operadoraCartao" value={operadora} onChange={(e) => setOperadora(e.target.value)}>
+              <option value="REDE">Rede</option>
+              <option value="SAUDE_SERVICE">Saude Service</option>
             </select>
           </label>
         ) : null}

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cancelarNotaAction, consultarNotaAction, emitirNotaAction, gerarCobrancaNotaAction, marcarNotaPagaAction, simularPagamentoNotaAction, verificarPixNotaAction } from "@/app/actions/notas";
 import { pixMode } from "@/lib/integrations/pix";
-import { saudeServiceMode } from "@/lib/integrations/saude-service";
+import { lerOperadora, operadoraManual, rotuloCartao } from "@/lib/operadoras";
+import { OperadoraCampos } from "@/components/OperadoraCampos";
 import { CopyButton } from "@/components/CopyButton";
 import { NotaBadge } from "@/components/NotaBadge";
 import { Flash, Topbar } from "@/components/Topbar";
@@ -59,7 +60,7 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
                 <dt>Endereco</dt><dd>{[nota.logradouro, nota.numero, nota.complemento, nota.bairro, `${nota.cidade}/${nota.uf}`, nota.cep].filter(Boolean).join(", ")}</dd>
                 <dt>E-mail</dt><dd>{nota.email ?? "-"}</dd>
                 <dt>Operacao</dt><dd>{op}</dd>
-                <dt>Pagamento</dt><dd>{nota.formaCobranca === "PROTHEUS" ? cond : `${FORMA_COBRANCA_LABEL[nota.formaCobranca]}${nota.formaCobranca === "CARTAO" ? `, ate ${nota.parcelasMax}x` : ""} · NF ${nota.emitirQuando === "PAGAMENTO" ? "depois do pagamento" : "na hora"}`}</dd>
+                <dt>Pagamento</dt><dd>{nota.formaCobranca === "PROTHEUS" ? cond : `${nota.formaCobranca === "CARTAO" ? rotuloCartao(nota.operadoraCartao, nota.parcelasMax) : FORMA_COBRANCA_LABEL[nota.formaCobranca]} · NF ${nota.emitirQuando === "PAGAMENTO" ? "depois do pagamento" : "na hora"}`}</dd>
                 <dt>Observacoes</dt><dd>{nota.observacoes ?? "-"}</dd>
               </dl>
             </section>
@@ -102,8 +103,11 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
 
                 {!temCobranca(nota) && !nota.pagoEm ? (
                   <form action={gerarCobrancaNotaAction.bind(null, id)} className="dp-actions">
-                    {nota.formaCobranca === "CARTAO" && saudeServiceMode() === "manual" ? (
-                      <input className="ea-field" name="linkManual" placeholder="Cole o link criado no portal da Saude Service" required style={{ flex: 1 }} />
+                    {nota.formaCobranca === "CARTAO" ? (
+                      <OperadoraCampos
+                        padrao={lerOperadora(nota.operadoraCartao, nota.parcelasMax)}
+                        manual={{ REDE: operadoraManual("REDE"), SAUDE_SERVICE: operadoraManual("SAUDE_SERVICE") }}
+                      />
                     ) : null}
                     <button className="ea-button ea-button-primary" type="submit">{nota.formaCobranca === "PIX" ? "Gerar Pix" : "Registrar link do cartao"}</button>
                   </form>

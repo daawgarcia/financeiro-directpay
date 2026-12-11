@@ -67,6 +67,8 @@ model Venda {
   valor                Decimal        @db.Decimal(12, 2)
   formaPagamento       FormaPagamento
   parcelasMax          Int            @default(1)
+  /// Cartao: REDE (normalmente ate 12x) ou SAUDE_SERVICE (ate 21x). Escolhida pelo financeiro ao gerar o link.
+  operadoraCartao      String?
   observacoes          String?
 
   /// APP (cadastrada no Direct Pay) ou CRM (veio do CRM comercial pela API).
@@ -164,6 +166,7 @@ model NotaAvulsa {
   /// PROTHEUS (condicao do Protheus: a vista ou boleto via CNAB), PIX (Caixa) ou CARTAO (Saude Service).
   formaCobranca     String       @default("PROTHEUS")
   parcelasMax       Int          @default(1)
+  operadoraCartao   String?
   /// Para PIX/CARTAO: PAGAMENTO (NF so depois de pago, emite sozinha ao confirmar) ou AGORA.
   emitirQuando      String       @default("PAGAMENTO")
   linkPagamento     String?

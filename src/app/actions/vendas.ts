@@ -68,7 +68,7 @@ async function executar(id: string, fn: (s: SessionPayload) => Promise<unknown>,
 }
 
 export async function gerarLinkAction(id: string, formData: FormData) {
-  await executar(id, (s) => fluxo.gerarLinkPagamento(id, s.userId, String(formData.get("linkManual") ?? "")), "Link de pagamento pronto para enviar.");
+  await executar(id, (s) => fluxo.gerarLinkPagamento(id, s.userId, String(formData.get("linkManual") ?? ""), String(formData.get("operadora") ?? "")), "Link de pagamento pronto para enviar.");
 }
 
 export async function marcarPagoAction(id: string, formData: FormData) {

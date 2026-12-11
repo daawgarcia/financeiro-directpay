@@ -15,10 +15,11 @@ import { Flash, Topbar } from "@/components/Topbar";
 import { isFinanceiro, requireSession } from "@/lib/auth";
 import { pixMode } from "@/lib/integrations/pix";
 import { protheusMode } from "@/lib/integrations/protheus";
-import { saudeServiceMode } from "@/lib/integrations/saude-service";
 import { prisma } from "@/lib/prisma";
 import { podeEditarDados } from "@/lib/status";
 import { formatBRL, formatCpf, formatDocumento, pendenciasNf } from "@/lib/validators";
+import { lerOperadora, operadoraManual, rotuloCartao } from "@/lib/operadoras";
+import { OperadoraCampos } from "@/components/OperadoraCampos";
 
 const dt = (d?: Date | null) => (d ? d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "-");
 
@@ -74,7 +75,7 @@ export default async function VendaPage({
               <dl className="dp-dl">
                 <dt>Dentista</dt><dd>{venda.dentistaNome}{venda.dentistaCro ? ` (CRO ${venda.dentistaCro})` : ""}{venda.dentistaDocumento ? ` · ${formatDocumento(venda.dentistaDocumento)}` : ""}</dd>
                 <dt>Valor</dt><dd>{formatBRL(venda.valor)}</dd>
-                <dt>Forma</dt><dd>{venda.formaPagamento === "PIX" ? "Pix (Caixa)" : `Cartao Saude Service, ate ${venda.parcelasMax}x`}</dd>
+                <dt>Forma</dt><dd>{venda.formaPagamento === "PIX" ? "Pix (Caixa)" : rotuloCartao(venda.operadoraCartao, venda.parcelasMax)}</dd>
                 <dt>CPF</dt><dd>{venda.pacienteCpf ? formatCpf(venda.pacienteCpf) : "-"}</dd>
                 <dt>E-mail</dt><dd>{venda.pacienteEmail ?? "-"}</dd>
                 <dt>Telefone</dt><dd>{venda.pacienteTelefone ?? "-"}</dd>
@@ -107,11 +108,11 @@ export default async function VendaPage({
 
               {financeiro && (s === "PRE_VENDA" || s === "LINK_GERADO") ? (
                 <form action={gerarLinkAction.bind(null, id)} className="dp-actions">
-                  {venda.formaPagamento === "CARTAO" && saudeServiceMode() === "manual" ? (
-                    <label className="dp-label" style={{ flex: 1, minWidth: 260 }}>
-                      Link criado no portal da Saude Service
-                      <input className="ea-field" name="linkManual" type="url" placeholder="https://..." required />
-                    </label>
+                  {venda.formaPagamento === "CARTAO" ? (
+                    <OperadoraCampos
+                      padrao={lerOperadora(venda.operadoraCartao, venda.parcelasMax)}
+                      manual={{ REDE: operadoraManual("REDE"), SAUDE_SERVICE: operadoraManual("SAUDE_SERVICE") }}
+                    />
                   ) : null}
                   <button className="ea-button ea-button-primary" type="submit">
                     {s === "LINK_GERADO" ? "Gerar novo link" : venda.formaPagamento === "PIX" ? "Gerar Pix" : "Gerar link de cartao"}

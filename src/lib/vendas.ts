@@ -3,7 +3,9 @@ import { prisma } from "./prisma";
 import { podeIr } from "./status";
 import { pendenciasNf } from "./validators";
 import { criarCobrancaPix, consultarCobrancaPix } from "./integrations/pix";
-import { criarLinkCartao, saudeServiceMode } from "./integrations/saude-service";
+import { criarLinkCartao } from "./integrations/saude-service";
+import { criarLinkRede } from "./integrations/rede";
+import { lerOperadora, OPERADORA_LABEL, operadoraManual } from "./operadoras";
 import { consultarFaturamento, faturarNoProtheus, type RespostaFaturamento } from "./integrations/protheus";
 import { IntegrationError } from "./integrations/http";
 
@@ -43,7 +45,7 @@ async function carregar(vendaId: string) {
   return venda;
 }
 
-export async function gerarLinkPagamento(vendaId: string, userId: string, linkManual?: string) {
+export async function gerarLinkPagamento(vendaId: string, userId: string, linkManual?: string, operadoraEscolhida?: string) {
   const venda = await carregar(vendaId);
   const valor = Number(venda.valor);
 
@@ -65,29 +67,35 @@ export async function gerarLinkPagamento(vendaId: string, userId: string, linkMa
     return;
   }
 
-  if (saudeServiceMode() === "manual") {
+  const operadora = lerOperadora(operadoraEscolhida, venda.parcelasMax);
+  const nomeOp = OPERADORA_LABEL[operadora];
+  if (operadoraManual(operadora)) {
     const url = (linkManual ?? "").trim();
-    if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("Cole o link de pagamento criado no portal da Saude Service.");
-    await transicionar(venda, "LINK_GERADO", { linkPagamento: url, pagamentoIdExterno: null });
-    await registrarEvento(venda.id, "LINK_MANUAL", "Link da Saude Service registrado manualmente.", userId, { url });
+    if (!/^https?:\/\/\S+$/i.test(url)) throw new Error(`Cole o link de pagamento criado no portal da ${nomeOp}.`);
+    await transicionar(venda, "LINK_GERADO", { linkPagamento: url, pagamentoIdExterno: null, operadoraCartao: operadora });
+    await registrarEvento(venda.id, "LINK_MANUAL", `Link da ${nomeOp} registrado manualmente.`, userId, { url });
     return;
   }
 
-  const link = await criarLinkCartao({
-    vendaId: venda.id,
-    pacienteNome: venda.pacienteNome,
-    pacienteCpf: venda.pacienteCpf,
-    pacienteEmail: venda.pacienteEmail,
-    valor,
-    parcelasMax: venda.parcelasMax,
-    numeroCaixa: venda.numeroCaixa,
-  });
+  const link =
+    operadora === "REDE"
+      ? await criarLinkRede({ referencia: venda.numeroCaixa, valor, parcelasMax: venda.parcelasMax })
+      : await criarLinkCartao({
+          vendaId: venda.id,
+          pacienteNome: venda.pacienteNome,
+          pacienteCpf: venda.pacienteCpf,
+          pacienteEmail: venda.pacienteEmail,
+          valor,
+          parcelasMax: venda.parcelasMax,
+          numeroCaixa: venda.numeroCaixa,
+        });
   await transicionar(venda, "LINK_GERADO", {
     linkPagamento: link.url,
     pagamentoIdExterno: link.idExterno,
     pagamentoExpiraEm: link.expiraEm ?? null,
+    operadoraCartao: operadora,
   });
-  await registrarEvento(venda.id, "LINK_GERADO", "Link de cartao criado na Saude Service.", userId, link);
+  await registrarEvento(venda.id, "LINK_GERADO", `Link de cartao criado na ${nomeOp}.`, userId, link);
 }
 
 export async function confirmarPagamento(

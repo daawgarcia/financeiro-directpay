@@ -3,12 +3,14 @@ import { prisma } from "./prisma";
 import { consultarFaturamento, faturarNoProtheus, type RespostaFaturamento } from "./integrations/protheus";
 import { IntegrationError } from "./integrations/http";
 import { consultarCobrancaPix, criarCobrancaPix } from "./integrations/pix";
-import { criarLinkCartao, saudeServiceMode } from "./integrations/saude-service";
+import { criarLinkCartao } from "./integrations/saude-service";
+import { criarLinkRede } from "./integrations/rede";
+import { lerOperadora, OPERADORA_LABEL, operadoraManual } from "./operadoras";
 
 export const FORMA_COBRANCA_LABEL: Record<string, string> = {
   PROTHEUS: "Condicao do Protheus (a vista / boleto)",
   PIX: "Pix (Caixa)",
-  CARTAO: "Cartao (Saude Service)",
+  CARTAO: "Cartao (Rede ou Saude Service)",
 };
 
 type CobrancaNota = { formaCobranca: string; emitirQuando: string; pagoEm: Date | null };
@@ -131,9 +133,9 @@ export async function emitirNota(notaId: string, userId: string | null) {
       })),
       condicaoPagamento:
         nota.formaCobranca === "PIX"
-          ? process.env.PROTHEUS_CONDICAO_PIX ?? nota.condicaoPagamento
+          ? process.env.PROTHEUS_CONDICAO_PIX || nota.condicaoPagamento
           : nota.formaCobranca === "CARTAO"
-            ? process.env.PROTHEUS_CONDICAO_CARTAO ?? nota.condicaoPagamento
+            ? process.env.PROTHEUS_CONDICAO_CARTAO || nota.condicaoPagamento
             : nota.condicaoPagamento,
       observacao: nota.observacoes,
       ...(nota.formaCobranca !== "PROTHEUS"
@@ -178,7 +180,7 @@ export function condicoes(): { codigo: string; nome: string }[] {
 }
 
 /** Gera a cobranca Pix ou o link de cartao de uma nota (antes ou depois da emissao). */
-export async function gerarCobrancaNota(notaId: string, userId: string, linkManual?: string) {
+export async function gerarCobrancaNota(notaId: string, userId: string, linkManual?: string, operadoraEscolhida?: string) {
   const nota = await prisma.notaAvulsa.findUnique({ where: { id: notaId } });
   if (!nota) throw new Error("Nota nao encontrada.");
   if (nota.formaCobranca !== "PIX" && nota.formaCobranca !== "CARTAO") throw new Error("Esta nota e cobrada pela condicao do Protheus.");
@@ -192,13 +194,19 @@ export async function gerarCobrancaNota(notaId: string, userId: string, linkManu
   if (nota.formaCobranca === "PIX") {
     const cob = await criarCobrancaPix({ vendaId: nota.id, pacienteNome: nota.nome, pacienteCpf: nota.tipoPessoa === "F" ? nota.documento : null, valor, numeroCaixa: ref });
     data = { pagamentoIdExterno: cob.txid, pixCopiaECola: cob.copiaECola, pagamentoExpiraEm: cob.expiraEm };
-  } else if (saudeServiceMode() === "manual") {
-    const url = (linkManual ?? "").trim();
-    if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("Cole o link de pagamento criado no portal da Saude Service.");
-    data = { linkPagamento: url };
   } else {
-    const link = await criarLinkCartao({ vendaId: nota.id, pacienteNome: nota.nome, pacienteCpf: nota.tipoPessoa === "F" ? nota.documento : null, pacienteEmail: nota.email, valor, parcelasMax: nota.parcelasMax, numeroCaixa: ref });
-    data = { linkPagamento: link.url, pagamentoIdExterno: link.idExterno, pagamentoExpiraEm: link.expiraEm ?? null };
+    const operadora = lerOperadora(operadoraEscolhida || nota.operadoraCartao, nota.parcelasMax);
+    if (operadoraManual(operadora)) {
+      const url = (linkManual ?? "").trim();
+      if (!/^https?:\/\/\S+$/i.test(url)) throw new Error(`Cole o link de pagamento criado no portal da ${OPERADORA_LABEL[operadora]}.`);
+      data = { linkPagamento: url, operadoraCartao: operadora };
+    } else {
+      const link =
+        operadora === "REDE"
+          ? await criarLinkRede({ referencia: ref, valor, parcelasMax: nota.parcelasMax })
+          : await criarLinkCartao({ vendaId: nota.id, pacienteNome: nota.nome, pacienteCpf: nota.tipoPessoa === "F" ? nota.documento : null, pacienteEmail: nota.email, valor, parcelasMax: nota.parcelasMax, numeroCaixa: ref });
+      data = { linkPagamento: link.url, pagamentoIdExterno: link.idExterno, pagamentoExpiraEm: link.expiraEm ?? null, operadoraCartao: operadora };
+    }
   }
   const r = await prisma.notaAvulsa.updateMany({
     where: { id: nota.id, linkPagamento: null, pixCopiaECola: null, pagoEm: null },

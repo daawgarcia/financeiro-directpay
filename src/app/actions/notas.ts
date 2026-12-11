@@ -6,7 +6,7 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { atualizarNota, cancelarNota, confirmarPagamentoNota, emitirNota, eventoNota, gerarCobrancaNota, podeEditarNota, temCobranca, verificarPixNota } from "@/lib/notas";
 import { pixMode } from "@/lib/integrations/pix";
-import { saudeServiceMode } from "@/lib/integrations/saude-service";
+import { lerOperadora, OPERADORA_LABEL, operadoraManual } from "@/lib/operadoras";
 import { isValidCnpj, isValidCpf, onlyDigits, parseValor } from "@/lib/validators";
 
 const FIN = ["ADMIN", "FINANCEIRO"] as const;
@@ -40,6 +40,7 @@ const notaSchema = z
     formaCobranca: z.enum(["PROTHEUS", "PIX", "CARTAO"]).default("PROTHEUS"),
     parcelasMax: z.coerce.number().int().min(1).max(21).default(1),
     emitirQuando: z.enum(["PAGAMENTO", "AGORA"]).default("PAGAMENTO"),
+    operadoraCartao: z.enum(["REDE", "SAUDE_SERVICE"]).optional(),
     observacoes: z.string().trim().max(2000).optional().transform((v) => (v ? v : null)),
     itens: z.string().transform((s, ctx) => {
       try {
@@ -62,7 +63,10 @@ function ler(formData: FormData) {
   const r = notaSchema.safeParse(obj);
   if (!r.success) return { erro: r.error.issues.map((i) => i.message).join(" · ") };
   const { itens, ...dados } = r.data;
-  if (dados.formaCobranca !== "CARTAO") dados.parcelasMax = 1;
+  if (dados.formaCobranca !== "CARTAO") {
+    dados.parcelasMax = 1;
+    dados.operadoraCartao = undefined;
+  }
   if (dados.formaCobranca === "PROTHEUS") dados.emitirQuando = "AGORA";
   const valorTotal = itens.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0);
   return {
@@ -77,7 +81,7 @@ async function talvezEmitir(id: string, emitir: boolean, userId: string) {
   const nota = await prisma.notaAvulsa.findUnique({ where: { id } });
   if (!nota) voltar("/notas", { erro: "Nota nao encontrada." });
   const cobra = nota.formaCobranca !== "PROTHEUS";
-  const linkManual = nota.formaCobranca === "CARTAO" && saudeServiceMode() === "manual";
+  const linkManual = nota.formaCobranca === "CARTAO" && operadoraManual(lerOperadora(nota.operadoraCartao, nota.parcelasMax));
   const msgs: string[] = [];
   try {
     if (!cobra || nota.emitirQuando === "AGORA") {
@@ -88,7 +92,7 @@ async function talvezEmitir(id: string, emitir: boolean, userId: string) {
       await gerarCobrancaNota(id, userId);
       msgs.push(nota.emitirQuando === "PAGAMENTO" ? "Cobranca gerada. A NF sai sozinha quando o pagamento for confirmado." : "Cobranca gerada.");
     }
-    if (cobra && linkManual) msgs.push("Cole abaixo o link criado no portal da Saude Service.");
+    if (cobra && linkManual) msgs.push(`Cole abaixo o link criado no portal da ${OPERADORA_LABEL[lerOperadora(nota.operadoraCartao, nota.parcelasMax)]}.`);
   } catch (error) {
     voltar(`/notas/${id}`, { erro: [...msgs, error instanceof Error ? error.message : "Erro inesperado."].join(" ") });
   }
@@ -144,7 +148,7 @@ export async function cancelarNotaAction(id: string, formData: FormData) {
 }
 
 export async function gerarCobrancaNotaAction(id: string, formData: FormData) {
-  await executar(id, (u) => gerarCobrancaNota(id, u, String(formData.get("linkManual") ?? "")), "Cobranca pronta para enviar ao cliente.");
+  await executar(id, (u) => gerarCobrancaNota(id, u, String(formData.get("linkManual") ?? ""), String(formData.get("operadora") ?? "")), "Cobranca pronta para enviar ao cliente.");
 }
 
 export async function marcarNotaPagaAction(id: string, formData: FormData) {
