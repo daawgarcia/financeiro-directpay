@@ -2,6 +2,25 @@ import { Prisma, type StatusNota } from "@prisma/client";
 import { prisma } from "./prisma";
 import { consultarFaturamento, faturarNoProtheus, type RespostaFaturamento } from "./integrations/protheus";
 import { IntegrationError } from "./integrations/http";
+import { consultarCobrancaPix, criarCobrancaPix } from "./integrations/pix";
+import { criarLinkCartao, saudeServiceMode } from "./integrations/saude-service";
+
+export const FORMA_COBRANCA_LABEL: Record<string, string> = {
+  PROTHEUS: "Condicao do Protheus (a vista / boleto)",
+  PIX: "Pix (Caixa)",
+  CARTAO: "Cartao (Saude Service)",
+};
+
+type CobrancaNota = { formaCobranca: string; emitirQuando: string; pagoEm: Date | null };
+
+/** Pix/cartao com "emitir depois do pagamento" so libera a NF quando o pagamento for confirmado. */
+export function aguardandoPagamento(n: CobrancaNota) {
+  return (n.formaCobranca === "PIX" || n.formaCobranca === "CARTAO") && n.emitirQuando === "PAGAMENTO" && !n.pagoEm;
+}
+
+export function temCobranca(n: { linkPagamento: string | null; pixCopiaECola: string | null }) {
+  return Boolean(n.linkPagamento || n.pixCopiaECola);
+}
 
 /** Operacoes oferecidas no formulario. Configuravel: NF_OPERACOES="VENDA=Venda de mercadoria;SERVICO=Servico" */
 export function operacoes(): { codigo: string; nome: string }[] {
@@ -72,11 +91,12 @@ async function aplicarResposta(notaId: string, r: RespostaFaturamento, userId: s
   }
 }
 
-export async function emitirNota(notaId: string, userId: string) {
+export async function emitirNota(notaId: string, userId: string | null) {
   const nota = await prisma.notaAvulsa.findUnique({ where: { id: notaId }, include: { itens: { orderBy: { ordem: "asc" } } } });
   if (!nota) throw new Error("Nota nao encontrada.");
   if (!podeEditarNota(nota.status)) throw new Error("Esta nota nao pode ser emitida neste status.");
   if (nota.itens.length === 0) throw new Error("Inclua pelo menos um item.");
+  if (aguardandoPagamento(nota)) throw new Error("Esta nota so e emitida depois que o pagamento for confirmado.");
 
   const trava = await prisma.notaAvulsa.updateMany({ where: { id: nota.id, status: nota.status }, data: { status: "FATURANDO" } });
   if (trava.count === 0) throw new Error("A nota foi alterada por outra pessoa. Atualize a pagina.");
@@ -109,8 +129,16 @@ export async function emitirNota(notaId: string, userId: string) {
         quantidade: Number(i.quantidade),
         valorUnitario: Number(i.valorUnitario),
       })),
-      condicaoPagamento: nota.condicaoPagamento,
+      condicaoPagamento:
+        nota.formaCobranca === "PIX"
+          ? process.env.PROTHEUS_CONDICAO_PIX ?? nota.condicaoPagamento
+          : nota.formaCobranca === "CARTAO"
+            ? process.env.PROTHEUS_CONDICAO_CARTAO ?? nota.condicaoPagamento
+            : nota.condicaoPagamento,
       observacao: nota.observacoes,
+      ...(nota.formaCobranca !== "PROTHEUS"
+        ? { pagamento: { forma: nota.formaCobranca as "PIX" | "CARTAO", parcelas: nota.parcelasMax, idTransacao: nota.pagamentoIdExterno, data: nota.pagoEm } }
+        : {}),
     });
     await aplicarResposta(nota.id, r, userId);
   } catch (error) {
@@ -147,4 +175,69 @@ export function condicoes(): { codigo: string; nome: string }[] {
       const [codigo, ...nome] = p.split("=");
       return { codigo: codigo.trim(), nome: (nome.join("=") || codigo).trim() };
     });
+}
+
+/** Gera a cobranca Pix ou o link de cartao de uma nota (antes ou depois da emissao). */
+export async function gerarCobrancaNota(notaId: string, userId: string, linkManual?: string) {
+  const nota = await prisma.notaAvulsa.findUnique({ where: { id: notaId } });
+  if (!nota) throw new Error("Nota nao encontrada.");
+  if (nota.formaCobranca !== "PIX" && nota.formaCobranca !== "CARTAO") throw new Error("Esta nota e cobrada pela condicao do Protheus.");
+  if (nota.status === "CANCELADO") throw new Error("Nota cancelada.");
+  if (nota.pagoEm) throw new Error("Esta nota ja foi paga.");
+  if (temCobranca(nota)) throw new Error("A cobranca desta nota ja foi gerada.");
+  const valor = Number(nota.valorTotal);
+  const ref = `NF${nota.numeroInterno}`;
+
+  let data: Prisma.NotaAvulsaUpdateManyMutationInput;
+  if (nota.formaCobranca === "PIX") {
+    const cob = await criarCobrancaPix({ vendaId: nota.id, pacienteNome: nota.nome, pacienteCpf: nota.tipoPessoa === "F" ? nota.documento : null, valor, numeroCaixa: ref });
+    data = { pagamentoIdExterno: cob.txid, pixCopiaECola: cob.copiaECola, pagamentoExpiraEm: cob.expiraEm };
+  } else if (saudeServiceMode() === "manual") {
+    const url = (linkManual ?? "").trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("Cole o link de pagamento criado no portal da Saude Service.");
+    data = { linkPagamento: url };
+  } else {
+    const link = await criarLinkCartao({ vendaId: nota.id, pacienteNome: nota.nome, pacienteCpf: nota.tipoPessoa === "F" ? nota.documento : null, pacienteEmail: nota.email, valor, parcelasMax: nota.parcelasMax, numeroCaixa: ref });
+    data = { linkPagamento: link.url, pagamentoIdExterno: link.idExterno, pagamentoExpiraEm: link.expiraEm ?? null };
+  }
+  const r = await prisma.notaAvulsa.updateMany({
+    where: { id: nota.id, linkPagamento: null, pixCopiaECola: null, pagoEm: null },
+    data: { ...data, cobrancaGeradaEm: new Date() },
+  });
+  if (r.count === 0) throw new Error("A nota foi alterada por outra pessoa. Atualize a pagina.");
+  await eventoNota(nota.id, "COBRANCA_GERADA", nota.formaCobranca === "PIX" ? "Cobranca Pix criada." : "Link de cartao registrado.", userId);
+}
+
+/** Confirma o pagamento da nota (webhook, consulta ao banco ou manual). Se a NF esperava o pagamento, emite. */
+export async function confirmarPagamentoNota(
+  notaId: string,
+  info: { valorPago?: number; pagoEm?: Date; origem: string; userId?: string | null; dados?: unknown },
+) {
+  const nota = await prisma.notaAvulsa.findUnique({ where: { id: notaId } });
+  if (!nota || nota.pagoEm) return;
+  const r = await prisma.notaAvulsa.updateMany({
+    where: { id: nota.id, pagoEm: null },
+    data: { pagoEm: info.pagoEm ?? new Date(), valorPago: info.valorPago ?? Number(nota.valorTotal) },
+  });
+  if (r.count === 0) return;
+  await eventoNota(nota.id, "PAGAMENTO_CONFIRMADO", `Pagamento confirmado (${info.origem}).`, info.userId ?? null, info.dados);
+  if (nota.emitirQuando === "PAGAMENTO" && podeEditarNota(nota.status)) {
+    try {
+      await emitirNota(nota.id, info.userId ?? null);
+    } catch (error) {
+      console.error("Falha na emissao automatica da nota", error);
+    }
+  }
+}
+
+export async function verificarPixNota(notaId: string, userId: string) {
+  const nota = await prisma.notaAvulsa.findUnique({ where: { id: notaId } });
+  if (!nota || nota.formaCobranca !== "PIX" || !nota.pagamentoIdExterno) throw new Error("Esta nota nao tem cobranca Pix.");
+  const r = await consultarCobrancaPix(nota.pagamentoIdExterno);
+  if (!r.pago) {
+    await eventoNota(nota.id, "PIX_CONSULTADO", "Pix ainda nao foi pago.", userId);
+    return false;
+  }
+  await confirmarPagamentoNota(nota.id, { valorPago: r.valorPago, pagoEm: r.pagoEm, origem: "consulta ao banco", userId, dados: r.bruto });
+  return true;
 }

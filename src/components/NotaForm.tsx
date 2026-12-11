@@ -23,6 +23,9 @@ export type NotaFormValues = {
   uf?: string;
   codigoMunicipio?: string;
   condicaoPagamento?: string | null;
+  formaCobranca?: string;
+  parcelasMax?: number;
+  emitirQuando?: string;
   observacoes?: string | null;
   itens?: Item[];
 };
@@ -45,6 +48,8 @@ export function NotaForm({
   values?: NotaFormValues;
 }) {
   const [tipo, setTipo] = useState<"F" | "J">(values.tipoPessoa ?? "F");
+  const [forma, setForma] = useState(values.formaCobranca ?? "PROTHEUS");
+  const [quando, setQuando] = useState(values.emitirQuando ?? "PAGAMENTO");
   const [itens, setItens] = useState<Item[]>(values.itens?.length ? values.itens : [{ produto: "", descricao: "", quantidade: "1", valorUnitario: "" }]);
   const [end, setEnd] = useState({
     logradouro: values.logradouro ?? "",
@@ -83,12 +88,39 @@ export function NotaForm({
             {operacoes.map((o) => <option key={o.codigo} value={o.codigo}>{o.nome}</option>)}
           </select>
         </label>
-        <label className="dp-label">Condicao de pagamento <small>com boleto, o Protheus gera os titulos via CNAB</small>
-          <select className="ea-field" name="condicaoPagamento" defaultValue={values.condicaoPagamento ?? ""}>
-            <option value="">Padrao da operacao</option>
-            {condicoes.map((o) => <option key={o.codigo} value={o.codigo}>{o.nome}</option>)}
+      </div>
+
+      <h3>Pagamento</h3>
+      <div className="dp-grid">
+        <label className="dp-label">Forma de pagamento *
+          <select className="ea-field" name="formaCobranca" value={forma} onChange={(e) => setForma(e.target.value)}>
+            <option value="PROTHEUS">Boleto ou a vista (condicao do Protheus)</option>
+            <option value="PIX">Pix (Caixa)</option>
+            <option value="CARTAO">Cartao (Saude Service)</option>
           </select>
         </label>
+        {forma === "PROTHEUS" ? (
+          <label className="dp-label">Condicao de pagamento <small>com boleto, o Protheus gera os titulos via CNAB</small>
+            <select className="ea-field" name="condicaoPagamento" defaultValue={values.condicaoPagamento ?? ""}>
+              <option value="">Padrao da operacao</option>
+              {condicoes.map((o) => <option key={o.codigo} value={o.codigo}>{o.nome}</option>)}
+            </select>
+          </label>
+        ) : (
+          <label className="dp-label">Emitir a NF *
+            <select className="ea-field" name="emitirQuando" value={quando} onChange={(e) => setQuando(e.target.value)}>
+              <option value="PAGAMENTO">Depois que o pagamento for confirmado</option>
+              <option value="AGORA">Agora, junto com a cobranca</option>
+            </select>
+          </label>
+        )}
+        {forma === "CARTAO" ? (
+          <label className="dp-label">Parcelas (maximo) *
+            <select className="ea-field" name="parcelasMax" defaultValue={values.parcelasMax ?? 1}>
+              {Array.from({ length: 21 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x</option>)}
+            </select>
+          </label>
+        ) : null}
       </div>
 
       <h3>Cliente</h3>
@@ -180,7 +212,9 @@ export function NotaForm({
 
       <div className="dp-actions">
         <button className="ea-button ea-button-secondary" type="submit" name="acao" value="salvar">Salvar rascunho</button>
-        <button className="ea-button ea-button-primary" type="submit" name="acao" value="emitir">Salvar e emitir NF-e</button>
+        <button className="ea-button ea-button-primary" type="submit" name="acao" value="emitir">
+          {forma === "PROTHEUS" ? "Salvar e emitir NF-e" : quando === "PAGAMENTO" ? "Salvar e gerar cobranca" : "Salvar, emitir NF-e e gerar cobranca"}
+        </button>
       </div>
     </form>
   );

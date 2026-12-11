@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { atualizarNota, cancelarNota, emitirNota, eventoNota, podeEditarNota } from "@/lib/notas";
+import { atualizarNota, cancelarNota, confirmarPagamentoNota, emitirNota, eventoNota, gerarCobrancaNota, podeEditarNota, temCobranca, verificarPixNota } from "@/lib/notas";
+import { pixMode } from "@/lib/integrations/pix";
+import { saudeServiceMode } from "@/lib/integrations/saude-service";
 import { isValidCnpj, isValidCpf, onlyDigits, parseValor } from "@/lib/validators";
 
 const FIN = ["ADMIN", "FINANCEIRO"] as const;
@@ -35,6 +37,9 @@ const notaSchema = z
     uf: z.string().trim().length(2, "Informe a UF"),
     codigoMunicipio: z.string().transform(onlyDigits).refine((v) => v.length === 7, "Codigo IBGE invalido (preencha pelo CEP)"),
     condicaoPagamento: opt,
+    formaCobranca: z.enum(["PROTHEUS", "PIX", "CARTAO"]).default("PROTHEUS"),
+    parcelasMax: z.coerce.number().int().min(1).max(21).default(1),
+    emitirQuando: z.enum(["PAGAMENTO", "AGORA"]).default("PAGAMENTO"),
     observacoes: z.string().trim().max(2000).optional().transform((v) => (v ? v : null)),
     itens: z.string().transform((s, ctx) => {
       try {
@@ -57,6 +62,8 @@ function ler(formData: FormData) {
   const r = notaSchema.safeParse(obj);
   if (!r.success) return { erro: r.error.issues.map((i) => i.message).join(" · ") };
   const { itens, ...dados } = r.data;
+  if (dados.formaCobranca !== "CARTAO") dados.parcelasMax = 1;
+  if (dados.formaCobranca === "PROTHEUS") dados.emitirQuando = "AGORA";
   const valorTotal = itens.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0);
   return {
     dados: { ...dados, valorTotal: Number(valorTotal.toFixed(2)) },
@@ -67,12 +74,25 @@ function ler(formData: FormData) {
 
 async function talvezEmitir(id: string, emitir: boolean, userId: string) {
   if (!emitir) voltar(`/notas/${id}`, { ok: "Rascunho salvo." });
+  const nota = await prisma.notaAvulsa.findUnique({ where: { id } });
+  if (!nota) voltar("/notas", { erro: "Nota nao encontrada." });
+  const cobra = nota.formaCobranca !== "PROTHEUS";
+  const linkManual = nota.formaCobranca === "CARTAO" && saudeServiceMode() === "manual";
+  const msgs: string[] = [];
   try {
-    await emitirNota(id, userId);
+    if (!cobra || nota.emitirQuando === "AGORA") {
+      await emitirNota(id, userId);
+      msgs.push("Nota enviada ao Protheus.");
+    }
+    if (cobra && !linkManual) {
+      await gerarCobrancaNota(id, userId);
+      msgs.push(nota.emitirQuando === "PAGAMENTO" ? "Cobranca gerada. A NF sai sozinha quando o pagamento for confirmado." : "Cobranca gerada.");
+    }
+    if (cobra && linkManual) msgs.push("Cole abaixo o link criado no portal da Saude Service.");
   } catch (error) {
-    voltar(`/notas/${id}`, { erro: error instanceof Error ? error.message : "Erro ao emitir." });
+    voltar(`/notas/${id}`, { erro: [...msgs, error instanceof Error ? error.message : "Erro inesperado."].join(" ") });
   }
-  voltar(`/notas/${id}`, { ok: "Nota enviada ao Protheus." });
+  voltar(`/notas/${id}`, { ok: msgs.join(" ") });
 }
 
 export async function criarNotaAction(formData: FormData) {
@@ -90,6 +110,7 @@ export async function editarNotaAction(id: string, formData: FormData) {
   const s = await requireSession([...FIN]);
   const nota = await prisma.notaAvulsa.findUnique({ where: { id } });
   if (!nota || !podeEditarNota(nota.status)) voltar(`/notas/${id}`, { erro: "Esta nota nao pode mais ser editada." });
+  if (temCobranca(nota) || nota.pagoEm) voltar(`/notas/${id}`, { erro: "A cobranca ja foi gerada: cancele esta nota e crie outra para mudar os dados." });
   const r = ler(formData);
   if (r.erro) voltar(`/notas/${id}/editar`, { erro: r.erro });
   await prisma.$transaction([
@@ -120,4 +141,40 @@ export async function consultarNotaAction(id: string) {
 
 export async function cancelarNotaAction(id: string, formData: FormData) {
   await executar(id, (u) => cancelarNota(id, u, String(formData.get("motivo") ?? "")), "Nota cancelada.");
+}
+
+export async function gerarCobrancaNotaAction(id: string, formData: FormData) {
+  await executar(id, (u) => gerarCobrancaNota(id, u, String(formData.get("linkManual") ?? "")), "Cobranca pronta para enviar ao cliente.");
+}
+
+export async function marcarNotaPagaAction(id: string, formData: FormData) {
+  const valor = parseValor(String(formData.get("valorPago") ?? ""));
+  const data = String(formData.get("pagoEm") ?? "");
+  await executar(
+    id,
+    (u) =>
+      confirmarPagamentoNota(id, {
+        valorPago: Number.isFinite(valor) && valor > 0 ? valor : undefined,
+        pagoEm: data ? new Date(`${data}T12:00:00-03:00`) : undefined,
+        origem: "confirmado manualmente",
+        userId: u,
+      }),
+    "Pagamento confirmado.",
+  );
+}
+
+export async function simularPagamentoNotaAction(id: string) {
+  if (pixMode() !== "mock") voltar(`/notas/${id}`, { erro: "Simulacao so existe no modo de teste." });
+  await executar(id, (u) => confirmarPagamentoNota(id, { origem: "simulacao de teste", userId: u }), "Pagamento simulado.");
+}
+
+export async function verificarPixNotaAction(id: string) {
+  const s = await requireSession([...FIN]);
+  let pago = false;
+  try {
+    pago = await verificarPixNota(id, s.userId);
+  } catch (error) {
+    voltar(`/notas/${id}`, { erro: error instanceof Error ? error.message : "Erro ao consultar o banco." });
+  }
+  voltar(`/notas/${id}`, pago ? { ok: "Pix confirmado pelo banco." } : { erro: "O banco ainda nao registrou o pagamento." });
 }

@@ -63,7 +63,8 @@ export default async function ConsultaPage({ searchParams }: { searchParams: Sea
                 {d.temDanfe ? (
                   <a className="ea-link-button ea-link-secondary" target="_blank" href={d.tipo === "DIRECTPAY" ? `/api/vendas/${d.id}/danfe` : `/api/notas/${d.id}/danfe`}>DANFE (2ª via)</a>
                 ) : null}
-                {d.linkPagamento ? <CopyButton text={d.linkPagamento} label="Copiar link de pagamento" /> : null}
+                {d.pagoEm ? <span className="dp-badge dp-badge-success">Pago em {new Date(d.pagoEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span> : null}
+              {d.linkPagamento ? <CopyButton text={d.linkPagamento} label="Copiar link de pagamento" /> : null}
                 {d.pixCopiaECola ? <CopyButton text={d.pixCopiaECola} label="Copiar Pix" /> : null}
               </div>
 

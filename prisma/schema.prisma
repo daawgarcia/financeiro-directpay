@@ -161,6 +161,19 @@ model NotaAvulsa {
   observacoes       String?
   valorTotal        Decimal      @db.Decimal(12, 2)
 
+  /// PROTHEUS (condicao do Protheus: a vista ou boleto via CNAB), PIX (Caixa) ou CARTAO (Saude Service).
+  formaCobranca     String       @default("PROTHEUS")
+  parcelasMax       Int          @default(1)
+  /// Para PIX/CARTAO: PAGAMENTO (NF so depois de pago, emite sozinha ao confirmar) ou AGORA.
+  emitirQuando      String       @default("PAGAMENTO")
+  linkPagamento     String?
+  pagamentoIdExterno String?     @unique
+  pixCopiaECola     String?
+  pagamentoExpiraEm DateTime?
+  cobrancaGeradaEm  DateTime?
+  pagoEm            DateTime?
+  valorPago         Decimal?     @db.Decimal(12, 2)
+
   protheusCliente   String?
   protheusLoja      String?
   protheusPedido    String?

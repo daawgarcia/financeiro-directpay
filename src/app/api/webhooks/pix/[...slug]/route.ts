@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { consultarCobrancaPix } from "@/lib/integrations/pix";
 import { confirmarPagamento, registrarEvento } from "@/lib/vendas";
+import { confirmarPagamentoNota, eventoNota } from "@/lib/notas";
 
 /**
  * Webhook Pix (padrao Bacen). Registre no banco a URL
@@ -27,7 +28,18 @@ export async function POST(request: Request, ctx: { params: Promise<{ slug: stri
   for (const item of itens) {
     if (!item.txid) continue;
     const venda = await prisma.venda.findUnique({ where: { pagamentoIdExterno: item.txid } });
-    if (!venda) continue;
+    if (!venda) {
+      // Cobranca Pix de nota fiscal do financeiro.
+      const nota = await prisma.notaAvulsa.findUnique({ where: { pagamentoIdExterno: item.txid } });
+      if (!nota) continue;
+      try {
+        const r = await consultarCobrancaPix(item.txid);
+        if (r.pago) await confirmarPagamentoNota(nota.id, { valorPago: r.valorPago, pagoEm: r.pagoEm, origem: "webhook Pix", dados: item });
+      } catch (error) {
+        await eventoNota(nota.id, "WEBHOOK_ERRO", `Erro ao processar webhook Pix: ${error instanceof Error ? error.message : error}`);
+      }
+      continue;
+    }
     try {
       const r = await consultarCobrancaPix(item.txid);
       if (r.pago) {

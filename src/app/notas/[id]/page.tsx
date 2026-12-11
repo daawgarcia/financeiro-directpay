@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cancelarNotaAction, consultarNotaAction, emitirNotaAction } from "@/app/actions/notas";
+import { cancelarNotaAction, consultarNotaAction, emitirNotaAction, gerarCobrancaNotaAction, marcarNotaPagaAction, simularPagamentoNotaAction, verificarPixNotaAction } from "@/app/actions/notas";
+import { pixMode } from "@/lib/integrations/pix";
+import { saudeServiceMode } from "@/lib/integrations/saude-service";
 import { CopyButton } from "@/components/CopyButton";
 import { NotaBadge } from "@/components/NotaBadge";
 import { Flash, Topbar } from "@/components/Topbar";
 import { requireSession } from "@/lib/auth";
 import type { Boleto } from "@/lib/integrations/protheus";
 import { protheusMode } from "@/lib/integrations/protheus";
-import { condicoes, operacoes, podeEditarNota } from "@/lib/notas";
+import { aguardandoPagamento, condicoes, FORMA_COBRANCA_LABEL, operacoes, podeEditarNota, temCobranca } from "@/lib/notas";
 import { prisma } from "@/lib/prisma";
 import { formatBRL, formatDocumento } from "@/lib/validators";
 
@@ -43,7 +45,7 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
           </div>
           <div className="dp-actions">
             <NotaBadge status={s} />
-            {podeEditarNota(s) ? <Link className="ea-link-button ea-link-secondary" href={`/notas/${id}/editar`}>Editar</Link> : null}
+            {podeEditarNota(s) && !temCobranca(nota) && !nota.pagoEm ? <Link className="ea-link-button ea-link-secondary" href={`/notas/${id}/editar`}>Editar</Link> : null}
           </div>
         </section>
 
@@ -57,7 +59,7 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
                 <dt>Endereco</dt><dd>{[nota.logradouro, nota.numero, nota.complemento, nota.bairro, `${nota.cidade}/${nota.uf}`, nota.cep].filter(Boolean).join(", ")}</dd>
                 <dt>E-mail</dt><dd>{nota.email ?? "-"}</dd>
                 <dt>Operacao</dt><dd>{op}</dd>
-                <dt>Pagamento</dt><dd>{cond}</dd>
+                <dt>Pagamento</dt><dd>{nota.formaCobranca === "PROTHEUS" ? cond : `${FORMA_COBRANCA_LABEL[nota.formaCobranca]}${nota.formaCobranca === "CARTAO" ? `, ate ${nota.parcelasMax}x` : ""} · NF ${nota.emitirQuando === "PAGAMENTO" ? "depois do pagamento" : "na hora"}`}</dd>
                 <dt>Observacoes</dt><dd>{nota.observacoes ?? "-"}</dd>
               </dl>
             </section>
@@ -78,6 +80,56 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
               <strong style={{ textAlign: "right", color: "var(--ea-blue-900)" }}>Total {formatBRL(nota.valorTotal)}</strong>
             </section>
 
+            {nota.formaCobranca !== "PROTHEUS" && s !== "CANCELADO" ? (
+              <section className="ea-card dp-section">
+                <h3>Cobranca · {FORMA_COBRANCA_LABEL[nota.formaCobranca]}{pixMode() === "mock" && nota.formaCobranca === "PIX" ? " · modo teste" : ""}</h3>
+                {nota.pixCopiaECola ? (
+                  <>
+                    <span className="dp-muted">Pix copia e cola (valido ate {dt(nota.pagamentoExpiraEm)})</span>
+                    <div className="dp-code">{nota.pixCopiaECola}</div>
+                    <CopyButton text={nota.pixCopiaECola} />
+                  </>
+                ) : null}
+                {nota.linkPagamento ? (
+                  <>
+                    <span className="dp-muted">Link de pagamento para enviar ao cliente</span>
+                    <div className="dp-code">{nota.linkPagamento}</div>
+                    <CopyButton text={nota.linkPagamento} />
+                  </>
+                ) : null}
+                {nota.pagoEm ? <p className="dp-alert dp-alert-ok">Pago em {dt(nota.pagoEm)} · {formatBRL(nota.valorPago)}</p> : null}
+                {aguardandoPagamento(nota) && temCobranca(nota) ? <p className="dp-alert dp-alert-warn">A NF-e sera emitida sozinha quando o pagamento for confirmado.</p> : null}
+
+                {!temCobranca(nota) && !nota.pagoEm ? (
+                  <form action={gerarCobrancaNotaAction.bind(null, id)} className="dp-actions">
+                    {nota.formaCobranca === "CARTAO" && saudeServiceMode() === "manual" ? (
+                      <input className="ea-field" name="linkManual" placeholder="Cole o link criado no portal da Saude Service" required style={{ flex: 1 }} />
+                    ) : null}
+                    <button className="ea-button ea-button-primary" type="submit">{nota.formaCobranca === "PIX" ? "Gerar Pix" : "Registrar link do cartao"}</button>
+                  </form>
+                ) : null}
+
+                {temCobranca(nota) && !nota.pagoEm ? (
+                  <div className="dp-actions" style={{ flexWrap: "wrap" }}>
+                    {nota.formaCobranca === "PIX" ? (
+                      <form action={verificarPixNotaAction.bind(null, id)}><button className="ea-button ea-button-secondary" type="submit">Verificar Pix no banco</button></form>
+                    ) : null}
+                    {pixMode() === "mock" && nota.formaCobranca === "PIX" ? (
+                      <form action={simularPagamentoNotaAction.bind(null, id)}><button className="ea-button ea-button-secondary" type="submit">Simular pagamento (teste)</button></form>
+                    ) : null}
+                    <details>
+                      <summary className="dp-muted" style={{ cursor: "pointer" }}>Confirmar pagamento manualmente</summary>
+                      <form action={marcarNotaPagaAction.bind(null, id)} className="dp-actions" style={{ marginTop: 10 }}>
+                        <input className="ea-field" name="valorPago" placeholder={`Valor (${formatBRL(nota.valorTotal)})`} inputMode="decimal" />
+                        <input className="ea-field" name="pagoEm" type="date" />
+                        <button className="ea-button ea-button-primary" type="submit">Confirmar</button>
+                      </form>
+                    </details>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
             <section className="ea-card dp-section">
               <h3>NF-e (Protheus{protheusMode() === "mock" ? " · modo teste" : ""})</h3>
               <dl className="dp-dl">
@@ -89,7 +141,8 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
                 {nota.nfMensagem ? <><dt>Mensagem</dt><dd>{nota.nfMensagem}</dd></> : null}
               </dl>
               <div className="dp-actions">
-                {podeEditarNota(s) ? (
+                {podeEditarNota(s) && aguardandoPagamento(nota) ? <span className="dp-muted">Aguardando o pagamento para emitir.</span> : null}
+                {podeEditarNota(s) && !aguardandoPagamento(nota) ? (
                   <form action={emitirNotaAction.bind(null, id)}>
                     <button className="ea-button ea-button-primary" type="submit">{s === "ERRO_FATURAMENTO" ? "Tentar emitir de novo" : "Emitir NF-e"}</button>
                   </form>
