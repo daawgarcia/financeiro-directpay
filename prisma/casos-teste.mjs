@@ -34,7 +34,7 @@ const admin = await p.user.findFirst({ where: { role: "ADMIN" }, orderBy: { crea
 if (!admin) throw new Error("Nenhum usuario ADMIN encontrado.");
 const by = admin.id;
 
-const end = { cep: "01310100", logradouro: "Avenida Paulista", numero: "1000", bairro: "Bela Vista", cidade: "Sao Paulo", uf: "SP", codigoMunicipio: "50308" };
+const end = { cep: "01310100", logradouro: "Avenida Paulista", numero: "1000", bairro: "Bela Vista", cidade: "Sao Paulo", uf: "SP", codigoMunicipio: "3550308" };
 const crm = { origem: "CRM", vendedorExterno: "teste.vendedor", vendedorExternoNome: "Vendedor Teste" };
 const dentA = { dentistaNome: "TESTE Dra. Ana Lima", dentistaCro: "SP-12345", dentistaDocumento: cpf(11) };
 const dentB = { dentistaNome: "TESTE Clinica Sorriso Ltda", dentistaCro: "SP-54321", dentistaDocumento: cnpj(12) };

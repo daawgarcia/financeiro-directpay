@@ -10,7 +10,7 @@ import { Flash, Topbar } from "@/components/Topbar";
 import { requireSession } from "@/lib/auth";
 import type { Boleto } from "@/lib/integrations/protheus";
 import { protheusMode } from "@/lib/integrations/protheus";
-import { aguardandoPagamento, condicoes, FORMA_COBRANCA_LABEL, operacoes, podeEditarNota, temCobranca } from "@/lib/notas";
+import { aguardandoPagamento, condicoes, FORMA_COBRANCA_LABEL, operacoes, pendenciasCadastro, podeEditarNota, temCobranca } from "@/lib/notas";
 import { prisma } from "@/lib/prisma";
 import { formatBRL, formatDocumento } from "@/lib/validators";
 
@@ -33,16 +33,24 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
   const cond = condicoes().find((c) => c.codigo === nota.condicaoPagamento)?.nome ?? nota.condicaoPagamento ?? "Padrao da operacao";
   const boletos = (Array.isArray(nota.boletos) ? nota.boletos : []) as unknown as Boleto[];
   const s = nota.status;
+  const pendencias = podeEditarNota(s) ? pendenciasCadastro(nota, nota.itens) : [];
 
   return (
     <div className="ea-shell">
       <Topbar session={session} />
       <main className="dp-main">
         <Flash ok={flash.ok} erro={flash.erro} />
+        {pendencias.length ? (
+          <div className="ea-card dp-section" style={{ borderLeft: "4px solid #d97706", marginBottom: 18 }}>
+            <strong>Complete o cadastro antes de cobrar ou emitir.</strong>
+            <p className="dp-muted" style={{ margin: "6px 0 10px" }}>Falta: {pendencias.join(", ")}.</p>
+            {!temCobranca(nota) && !nota.pagoEm ? <Link className="ea-link-button" href={`/notas/${id}/editar`}>Completar cadastro</Link> : null}
+          </div>
+        ) : null}
         <section className="dp-head">
           <div>
             <h2 style={{ color: "var(--ea-blue-900)" }}>Nota #{nota.numeroInterno} · {nota.nome}</h2>
-            <p className="dp-muted">Criada por {nota.createdBy.name} em {dt(nota.createdAt)}</p>
+            <p className="dp-muted">{nota.origem === "CRM2" ? <>Pedido do CRM 2.0 · vendedor {nota.vendedorExternoNome} · recebido em {dt(nota.createdAt)}</> : <>Criada por {nota.createdBy.name} em {dt(nota.createdAt)}</>}</p>
           </div>
           <div className="dp-actions">
             <NotaBadge status={s} />

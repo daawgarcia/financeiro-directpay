@@ -188,6 +188,13 @@ model NotaAvulsa {
   boletos           Json?
   faturadoEm        DateTime?
 
+  /// APP (criada no app) ou CRM2 (pedido que veio do app CRM 2.0 pelo botao Ganho).
+  origem            String       @default("APP")
+  /// Id do pedido no sistema de origem (ex.: CRM2-15). Garante que o mesmo pedido nao entra duas vezes.
+  pedidoExterno     String?      @unique
+  vendedorExterno   String?
+  vendedorExternoNome String?
+
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   createdById       String
@@ -197,6 +204,7 @@ model NotaAvulsa {
 
   @@index([status, createdAt])
   @@index([documento])
+  @@index([origem, createdAt])
 }
 
 model ItemNota {

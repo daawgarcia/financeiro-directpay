@@ -36,3 +36,9 @@ No modo de teste do Protheus (`PROTHEUS_MODE=mock`) os PDFs sao gerados pelo pro
 
     docker exec directpay-app-1 node prisma/casos-teste.mjs
     docker exec -e APAGAR=1 directpay-app-1 node prisma/casos-teste.mjs
+
+## Pedidos do CRM 2.0 (app Windows)
+
+- `POST /api/integracao/v1/pedidos`: o CRM 2.0 manda o pedido quando o vendedor marca **Ganho**. Vira uma nota em rascunho em **Notas fiscais**, com origem "Pedido do CRM 2.0" e o vendedor. É idempotente por `pedidoExterno` (`CRM2-<número>`): 201 quando cria, 200 quando já existia.
+- `GET /api/integracao/v1/pedidos?ids=CRM2-1,CRM2-2`: o CRM 2.0 consulta a cada 2 minutos e atualiza o pedido de lá (Aguardando pagamento, Pago, Faturado, Cancelado).
+- Se faltar dado (CPF/CNPJ, endereço, código IBGE, código do produto), a nota mostra o que falta e não deixa cobrar nem emitir até completar.

@@ -50,7 +50,7 @@ export default async function NotasPage({ searchParams }: { searchParams: Promis
                   {notas.map((n) => (
                     <tr key={n.id}>
                       <td><Link href={`/notas/${n.id}`}><strong>{n.numeroInterno}</strong></Link></td>
-                      <td><Link href={`/notas/${n.id}`}>{n.nome}</Link></td>
+                      <td><Link href={`/notas/${n.id}`}>{n.nome}</Link>{n.origem === "CRM2" ? <div className="dp-muted" style={{ fontSize: 12 }}>Pedido do CRM 2.0 · {n.vendedorExternoNome}</div> : null}</td>
                       <td>{formatDocumento(n.documento)}</td>
                       <td>{ops[n.operacao] ?? n.operacao}</td>
                       <td>{formatBRL(n.valorTotal)}</td>

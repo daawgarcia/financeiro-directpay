@@ -6,6 +6,7 @@ import { consultarCobrancaPix, criarCobrancaPix } from "./integrations/pix";
 import { criarLinkCartao } from "./integrations/saude-service";
 import { criarLinkRede } from "./integrations/rede";
 import { lerOperadora, OPERADORA_LABEL, operadoraManual } from "./operadoras";
+import { isValidCnpj, isValidCpf } from "./validators";
 
 export const FORMA_COBRANCA_LABEL: Record<string, string> = {
   PROTHEUS: "Condicao do Protheus (a vista / boleto)",
@@ -19,6 +20,27 @@ type CobrancaNota = { formaCobranca: string; emitirQuando: string; pagoEm: Date 
 export function aguardandoPagamento(n: CobrancaNota) {
   return (n.formaCobranca === "PIX" || n.formaCobranca === "CARTAO") && n.emitirQuando === "PAGAMENTO" && !n.pagoEm;
 }
+
+type CadastroNota = {
+  tipoPessoa: string; documento: string; cep: string; logradouro: string; numero: string;
+  bairro: string; cidade: string; uf: string; codigoMunicipio: string;
+};
+
+/** O que falta no cadastro para emitir ou cobrar. Pedidos do CRM podem chegar incompletos. */
+export function pendenciasCadastro(n: CadastroNota, itens?: { produto: string }[]) {
+  const f: string[] = [];
+  if (!(n.tipoPessoa === "J" ? isValidCnpj(n.documento) : isValidCpf(n.documento))) f.push(n.tipoPessoa === "J" ? "CNPJ valido" : "CPF valido");
+  if (n.cep.length !== 8) f.push("CEP");
+  if (!n.logradouro.trim()) f.push("logradouro");
+  if (!n.numero.trim()) f.push("numero");
+  if (!n.bairro.trim()) f.push("bairro");
+  if (!n.cidade.trim() || n.uf.length !== 2) f.push("cidade/UF");
+  if (n.codigoMunicipio.length !== 7) f.push("codigo IBGE do municipio");
+  if (itens?.some((i) => !i.produto.trim() || i.produto === PRODUTO_A_DEFINIR)) f.push("codigo do produto nos itens");
+  return f;
+}
+
+export const PRODUTO_A_DEFINIR = "A-DEFINIR";
 
 export function temCobranca(n: { linkPagamento: string | null; pixCopiaECola: string | null }) {
   return Boolean(n.linkPagamento || n.pixCopiaECola);
@@ -99,6 +121,8 @@ export async function emitirNota(notaId: string, userId: string | null) {
   if (!podeEditarNota(nota.status)) throw new Error("Esta nota nao pode ser emitida neste status.");
   if (nota.itens.length === 0) throw new Error("Inclua pelo menos um item.");
   if (aguardandoPagamento(nota)) throw new Error("Esta nota so e emitida depois que o pagamento for confirmado.");
+  const faltaEmitir = pendenciasCadastro(nota, nota.itens);
+  if (faltaEmitir.length) throw new Error(`Complete o cadastro antes de emitir: ${faltaEmitir.join(", ")}.`);
 
   const trava = await prisma.notaAvulsa.updateMany({ where: { id: nota.id, status: nota.status }, data: { status: "FATURANDO" } });
   if (trava.count === 0) throw new Error("A nota foi alterada por outra pessoa. Atualize a pagina.");
@@ -187,6 +211,8 @@ export async function gerarCobrancaNota(notaId: string, userId: string, linkManu
   if (nota.status === "CANCELADO") throw new Error("Nota cancelada.");
   if (nota.pagoEm) throw new Error("Esta nota ja foi paga.");
   if (temCobranca(nota)) throw new Error("A cobranca desta nota ja foi gerada.");
+  const faltaCobrar = pendenciasCadastro(nota, await prisma.itemNota.findMany({ where: { notaId: nota.id } }));
+  if (faltaCobrar.length) throw new Error(`Complete o cadastro antes de gerar a cobranca: ${faltaCobrar.join(", ")}.`);
   const valor = Number(nota.valorTotal);
   const ref = `NF${nota.numeroInterno}`;
 
