@@ -27,7 +27,7 @@ type CadastroNota = {
 };
 
 /** O que falta no cadastro para emitir ou cobrar. Pedidos do CRM podem chegar incompletos. */
-export function pendenciasCadastro(n: CadastroNota, itens?: { produto: string }[]) {
+export function pendenciasCadastro(n: CadastroNota, itens?: { produto: string; valorUnitario?: number | { toNumber(): number } }[]) {
   const f: string[] = [];
   if (!(n.tipoPessoa === "J" ? isValidCnpj(n.documento) : isValidCpf(n.documento))) f.push(n.tipoPessoa === "J" ? "CNPJ valido" : "CPF valido");
   if (n.cep.length !== 8) f.push("CEP");
@@ -37,6 +37,7 @@ export function pendenciasCadastro(n: CadastroNota, itens?: { produto: string }[
   if (!n.cidade.trim() || n.uf.length !== 2) f.push("cidade/UF");
   if (n.codigoMunicipio.length !== 7) f.push("codigo IBGE do municipio");
   if (itens?.some((i) => !i.produto.trim() || i.produto === PRODUTO_A_DEFINIR)) f.push("codigo do produto nos itens");
+  if (itens?.some((i) => i.valorUnitario !== undefined && Number(i.valorUnitario) <= 0)) f.push("valor dos itens");
   return f;
 }
 

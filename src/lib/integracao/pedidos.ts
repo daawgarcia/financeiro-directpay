@@ -37,7 +37,8 @@ export const pedidoSchema = z.object({
         produto: txt(30).transform((v) => v || PRODUTO_A_DEFINIR),
         descricao: txt(200).transform((v) => v || null),
         quantidade: z.coerce.number().positive(),
-        valorUnitario: z.coerce.number().positive(),
+        // Zero é aceito (produto sem preço no catálogo do CRM): a nota fica pendente até o financeiro pôr o valor.
+        valorUnitario: z.coerce.number().nonnegative(),
       }),
     )
     .min(1)
