@@ -1,0 +1,58 @@
+# Versao para o gerenciador Docker da Hostinger (so aceita imagens prontas, sem "build").
+# A imagem e gerada pelo GitHub Actions a cada push na main.
+# Variaveis (painel da Hostinger): DOMINIO, POSTGRES_PASSWORD, AUTH_SECRET e as de integracao do .env.example.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: directpay
+      POSTGRES_USER: directpay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U directpay"]
+      interval: 10s
+      retries: 5
+
+  app:
+    image: ghcr.io/daawgarcia/financeiro-directpay:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://directpay:${POSTGRES_PASSWORD}@db:5432/directpay?schema=public
+      AUTH_SECRET: ${AUTH_SECRET}
+      AUTO_FATURAR: ${AUTO_FATURAR:-false}
+      PIX_MODE: ${PIX_MODE:-mock}
+      PIX_BASE_URL: ${PIX_BASE_URL:-}
+      PIX_OAUTH_URL: ${PIX_OAUTH_URL:-}
+      PIX_CLIENT_ID: ${PIX_CLIENT_ID:-}
+      PIX_CLIENT_SECRET: ${PIX_CLIENT_SECRET:-}
+      PIX_CHAVE: ${PIX_CHAVE:-}
+      PIX_WEBHOOK_TOKEN: ${PIX_WEBHOOK_TOKEN:-}
+      SAUDE_SERVICE_MODE: ${SAUDE_SERVICE_MODE:-manual}
+      SAUDE_SERVICE_WEBHOOK_TOKEN: ${SAUDE_SERVICE_WEBHOOK_TOKEN:-}
+      PROTHEUS_MODE: ${PROTHEUS_MODE:-mock}
+      PROTHEUS_BASE_URL: ${PROTHEUS_BASE_URL:-}
+      PROTHEUS_USER: ${PROTHEUS_USER:-}
+      PROTHEUS_PASSWORD: ${PROTHEUS_PASSWORD:-}
+      PROTHEUS_PRODUTO: ${PROTHEUS_PRODUTO:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMINIO} --to app:3000
+    volumes:
+      - caddydata:/data
+    depends_on:
+      - app
+
+volumes:
+  dbdata:
+  caddydata:
