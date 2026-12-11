@@ -25,6 +25,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=build /app/prisma/migrations ./prisma/migrations
 COPY --from=build /app/prisma/criar-admin.mjs ./prisma/criar-admin.mjs
+COPY --from=build /app/prisma/casos-teste.mjs ./prisma/casos-teste.mjs
 COPY --from=build /app/node_modules/bcryptjs ./node_modules/bcryptjs
 COPY --from=prismacli /opt/prisma-cli /opt/prisma-cli
 RUN mkdir -p .next/cache && chown -R app .next/cache

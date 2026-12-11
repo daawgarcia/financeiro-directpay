@@ -28,3 +28,11 @@ Campos da pre-venda: `numeroCaixa`, `dentistaNome`, `dentistaCro`, `dentistaDocu
 `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`, `codigoMunicipio`, `observacoes`.
 
 No modo de teste do Protheus (`PROTHEUS_MODE=mock`) os PDFs sao gerados pelo proprio app com a marca "modo de teste".
+
+## Casos de teste (modo simulacao)
+
+`prisma/casos-teste.mjs` cria 9 vendas e 5 notas de exemplo, todas com "TESTE" no nome/caixa
+(vendas do CRM ficam com o vendedor `teste.vendedor`). Rodar de novo recria; `APAGAR=1` so apaga.
+
+    docker exec directpay-app-1 node prisma/casos-teste.mjs
+    docker exec -e APAGAR=1 directpay-app-1 node prisma/casos-teste.mjs
