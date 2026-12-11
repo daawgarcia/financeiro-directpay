@@ -3,12 +3,13 @@
 **Para:** consultoria TOTVS
 **Objetivo:** o app interno Direct Pay precisa, depois que o paciente paga, cadastrar o cliente (pessoa física), gerar o pedido de venda, faturar e transmitir a NF-e no Protheus sem digitação manual.
 
-O app chama **um endpoint principal** que faz tudo, mais dois de consulta. Tudo sob o mesmo prefixo, no REST já habilitado de vocês.
+O app chama **um endpoint principal** que faz tudo, mais dois de consulta. Para aproveitar o que já existe, seguimos **o mesmo padrão do endpoint de dentistas** (`/ea/v1/dentistas`) que vocês já entregaram para o credenciamento: mesmo REST, mesma autenticação, mesmo formato de erro e mesma regra de "incluir sem duplicar".
 
 ## Convenções
 
-- Prefixo: `{URL_REST}/directpay/v1`
-- Autenticação: Basic Auth com um usuário de integração (sem acesso de interface), com permissão apenas nas rotinas abaixo. Se preferirem OAuth2 do REST, o app se adapta.
+- Prefixo: `{URL_REST}/ea/v1/directpay` (configurável no app).
+- Autenticação: a mesma do credenciamento. Token OAuth2 em `{URL_REST}/api/oauth2/v1/token` (`grant_type=password`) e chamadas com `Authorization: Bearer`. Pode ser o mesmo usuário de integração, com permissão também nas rotinas de pedido e faturamento.
+- Erros no mesmo formato de `/ea/v1/dentistas`: `{ "mensagem": "...", "detalhes": [{ "campo": "...", "mensagem": "..." }], "reenviar": false }`.
 - JSON em UTF-8. Valores com ponto decimal (`4500.00`). Datas em `AAAA-MM-DD`.
 - Header opcional `tenantId` (empresa,filial), se o ambiente exigir. Hoje o app manda o valor de `PROTHEUS_TENANT_ID`.
 - **Idempotência obrigatória** por `idExterno`: se o app reenviar o mesmo `idExterno` (por timeout ou nova tentativa), o Protheus não pode criar um segundo pedido nem uma segunda NF. Deve devolver o resultado do que já existe. Sugestão: gravar `idExterno` em campo customizado no pedido (ex.: `C5_XIDDP`) com índice.
@@ -36,7 +37,7 @@ Cria ou reaproveita o cliente, gera o pedido de venda, libera, gera o documento 
     "bairro": "Bela Vista",
     "cidade": "Sao Paulo",
     "uf": "SP",
-    "codigoMunicipio": "3550308"
+    "codigoMunicipio": "50308"
   },
   "item": {
     "produto": "CODIGO_DO_PRODUTO",
@@ -54,13 +55,13 @@ Cria ou reaproveita o cliente, gera o pedido de venda, libera, gera o documento 
 
 | Campo | Regra |
 |---|---|
-| `cliente.cpf` | Só dígitos, sempre pessoa física. Buscar cliente por `A1_CGC`; se não existir, criar (`MATA030`/`CRMA980` via ExecAuto/MVC) com `A1_PESSOA = F`, `A1_TIPO = F` (consumidor final), contribuinte = não. Se existir, atualizar endereço e e-mail. |
-| `cliente.codigoMunicipio` | Código IBGE de 7 dígitos (o app preenche pelo CEP). Usar os 5 últimos em `A1_COD_MUN`. |
+| `cliente.cpf` | Só dígitos, sempre pessoa física. **Reaproveitar a rotina de inclusão de cliente que já atende `/ea/v1/dentistas`** (busca por `A1_CGC`, não duplica, completa campos vazios), mudando só o que é de paciente: sem CRO, `A1_TIPO = F` (consumidor final), não contribuinte, e um segmento/classificação que separe paciente de dentista. |
+| `cliente.codigoMunicipio` | Código IBGE com 5 dígitos, sem a UF (o mesmo padrão do endpoint de dentistas; o app preenche pelo CEP). |
 | `item.produto` | Código definido por vocês (configurável no app). TES, natureza, condição de pagamento e série: **parâmetros do lado do Protheus** (ex.: `MV_XDPTES`, `MV_XDPNAT`, `MV_XDPCOND`, `MV_XDPSER`), para o financeiro ajustar sem mexer no app. |
 | `pagamento.forma` | `PIX` ou `CARTAO` (cartão via Saúde Service, até 21x). Pode ser usado para escolher condição de pagamento ou para a mensagem da nota. |
 | `numeroCaixa`, `dentista` | Gravar no pedido (campos customizados ou mensagem da nota), para rastreio. |
 
-Fluxo sugerido no Protheus: cliente (ExecAuto) → pedido `MATA410` (ExecAuto) → liberação → documento de saída `MATA460A`/`MaPvlNfs` → transmissão `SPEDNFE` / TSS.
+Fluxo sugerido no Protheus: cliente (rotina já existente do credenciamento) → pedido `MATA410` (ExecAuto) → liberação → documento de saída `MATA460A`/`MaPvlNfs` → transmissão `SPEDNFE` / TSS.
 
 ### Resposta (200)
 
@@ -97,13 +98,13 @@ Devolve o PDF do DANFE (`Content-Type: application/pdf`). HTTP 404 se a nota nã
 ## Requisitos não funcionais
 
 - Tempo de resposta do endpoint 1: até 60 s. Se a transmissão demorar mais, devolver `PROCESSANDO`.
-- O app precisa alcançar a URL do REST pela internet (HTTPS), ou por VPN/IP liberado a partir do IP fixo da VPS. Informar qual será o caminho.
+- O app roda na mesma VPS da integração de credenciamento, que já alcança o REST. Não deve precisar de liberação nova de rede.
 - Ambiente de **homologação** primeiro (NF-e em homologação no SEFAZ), com os mesmos endpoints.
 - Logar cada chamada com `idExterno` para facilitar o suporte.
 
 ## O que precisamos de vocês
 
-1. Prazo e custo para os 3 endpoints.
-2. URL de homologação e usuário de integração.
+1. Prazo e custo para os 3 endpoints (a parte de cliente já existe, então o trabalho novo é pedido, faturamento e NF-e).
+2. Confirmar que podemos usar o mesmo ambiente de homologação e o mesmo usuário do credenciamento.
 3. Códigos de produto, TES, natureza, condição de pagamento e série a usar.
 4. Confirmação de como o app vai alcançar o REST (internet com HTTPS ou VPN).
