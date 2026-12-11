@@ -8,29 +8,47 @@
 import { IntegrationError, readJson } from "./http";
 import { onlyDigits } from "../validators";
 
+export type ClienteFaturamento = {
+  tipoPessoa: "F" | "J";
+  documento: string;
+  nome: string;
+  inscricaoEstadual?: string | null;
+  email?: string | null;
+  telefone?: string | null;
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento?: string | null;
+  bairro: string;
+  cidade: string;
+  uf: string;
+  codigoMunicipio: string;
+};
+
+export type ItemFaturamento = {
+  produto: string;
+  descricao?: string | null;
+  quantidade: number;
+  valorUnitario: number;
+};
+
+/** Contrato generico: serve ao Direct Pay e ao modulo de NF avulsa. */
 export type DadosFaturamento = {
   idExterno: string;
-  numeroCaixa: string;
-  dentistaNome: string;
-  cliente: {
-    cpf: string;
-    nome: string;
-    email?: string | null;
-    telefone?: string | null;
-    cep: string;
-    logradouro: string;
-    numero: string;
-    complemento?: string | null;
-    bairro: string;
-    cidade: string;
-    uf: string;
-    codigoMunicipio: string;
+  origem: "DIRECTPAY" | "AVULSA";
+  /** Tipo de operacao: o Protheus escolhe TES, natureza e serie por ela. */
+  operacao: string;
+  cliente: ClienteFaturamento;
+  itens: ItemFaturamento[];
+  condicaoPagamento?: string | null;
+  observacao?: string | null;
+  referencia?: { numeroCaixa?: string; dentista?: string };
+  pagamento?: {
+    forma: "CARTAO" | "PIX";
+    parcelas: number;
+    idTransacao?: string | null;
+    data?: Date | null;
   };
-  valor: number;
-  formaPagamento: "CARTAO" | "PIX";
-  parcelas: number;
-  pagamentoIdExterno?: string | null;
-  pagoEm?: Date | null;
 };
 
 export type RespostaFaturamento = {
@@ -39,7 +57,18 @@ export type RespostaFaturamento = {
   loja?: string;
   pedido?: string;
   notaFiscal?: { numero?: string; serie?: string; chave?: string };
+  /** Titulos a receber gerados pela condicao de pagamento (boleto via CNAB do Protheus). */
+  boletos?: Boleto[];
   mensagem?: string;
+};
+
+export type Boleto = {
+  parcela: string;
+  vencimento: string;
+  valor: number;
+  nossoNumero?: string;
+  linhaDigitavel?: string;
+  situacao?: string;
 };
 
 export function protheusMode() {
@@ -136,27 +165,35 @@ async function protheusRequest(method: string, path: string, body?: unknown) {
 export function montarPayload(d: DadosFaturamento) {
   return {
     idExterno: d.idExterno,
-    numeroCaixa: d.numeroCaixa,
-    dentista: d.dentistaNome,
+    origem: d.origem,
+    operacao: d.operacao,
     cliente: {
       ...d.cliente,
-      cpf: onlyDigits(d.cliente.cpf),
+      documento: onlyDigits(d.cliente.documento),
+      inscricaoEstadual: d.cliente.inscricaoEstadual ? d.cliente.inscricaoEstadual.trim().toUpperCase() : null,
       cep: onlyDigits(d.cliente.cep),
       telefone: onlyDigits(d.cliente.telefone),
       // 5 digitos, sem o codigo da UF (mesmo padrao do endpoint de dentistas)
       codigoMunicipio: onlyDigits(d.cliente.codigoMunicipio).slice(-5),
     },
-    item: {
-      produto: process.env.PROTHEUS_PRODUTO ?? "",
-      quantidade: 1,
-      valorUnitario: Number(d.valor.toFixed(2)),
-    },
-    pagamento: {
-      forma: d.formaPagamento,
-      parcelas: d.parcelas,
-      idTransacao: d.pagamentoIdExterno ?? null,
-      data: d.pagoEm ? d.pagoEm.toISOString().slice(0, 10) : null,
-    },
+    itens: d.itens.map((i, idx) => ({
+      item: idx + 1,
+      produto: i.produto,
+      descricao: i.descricao ?? null,
+      quantidade: Number(i.quantidade),
+      valorUnitario: Number(i.valorUnitario.toFixed(2)),
+    })),
+    condicaoPagamento: d.condicaoPagamento ?? null,
+    observacao: d.observacao ?? null,
+    referencia: d.referencia ?? null,
+    pagamento: d.pagamento
+      ? {
+          forma: d.pagamento.forma,
+          parcelas: d.pagamento.parcelas,
+          idTransacao: d.pagamento.idTransacao ?? null,
+          data: d.pagamento.data ? d.pagamento.data.toISOString().slice(0, 10) : null,
+        }
+      : null,
   };
 }
 
@@ -166,10 +203,22 @@ export async function faturarNoProtheus(d: DadosFaturamento): Promise<RespostaFa
     const n = String(Math.floor(Math.random() * 900000) + 100000);
     return {
       status: "AUTORIZADA",
-      cliente: "C" + onlyDigits(d.cliente.cpf).slice(0, 5),
+      cliente: "C" + onlyDigits(d.cliente.documento).slice(0, 5),
       loja: "01",
       pedido: "P" + n,
       notaFiscal: { numero: n, serie: "1", chave: "MOCK" + n.padStart(40, "0") },
+      boletos: /BOL/i.test(d.condicaoPagamento ?? "")
+        ? [
+            {
+              parcela: "1",
+              vencimento: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
+              valor: d.itens.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0),
+              nossoNumero: "MOCK" + n,
+              linhaDigitavel: "10490.00000 00000.000000 00000.000000 0 00000000000000",
+              situacao: "AGUARDANDO_REGISTRO",
+            },
+          ]
+        : undefined,
       mensagem: "Simulacao (PROTHEUS_MODE=mock)",
     };
   }
@@ -184,4 +233,9 @@ export async function consultarFaturamento(idExterno: string): Promise<RespostaF
 /** Repassa o PDF do DANFE vindo do Protheus. */
 export async function baixarDanfe(idExterno: string): Promise<Response> {
   return protheusFetch("GET", caminho(`/faturamentos/${encodeURIComponent(idExterno)}/danfe`));
+}
+
+/** PDF do boleto de uma parcela, gerado pelo Protheus. */
+export async function baixarBoleto(idExterno: string, parcela: string): Promise<Response> {
+  return protheusFetch("GET", caminho(`/faturamentos/${encodeURIComponent(idExterno)}/boletos/${encodeURIComponent(parcela)}/pdf`));
 }

@@ -161,10 +161,11 @@ export async function faturar(vendaId: string, userId: string | null) {
   try {
     const r = await faturarNoProtheus({
       idExterno: venda.id,
-      numeroCaixa: venda.numeroCaixa,
-      dentistaNome: venda.dentistaNome,
+      origem: "DIRECTPAY",
+      operacao: process.env.PROTHEUS_OPERACAO_DIRECTPAY ?? "DIRECTPAY",
       cliente: {
-        cpf: venda.pacienteCpf!,
+        tipoPessoa: "F",
+        documento: venda.pacienteCpf!,
         nome: venda.pacienteNome,
         email: venda.pacienteEmail,
         telefone: venda.pacienteTelefone,
@@ -177,11 +178,21 @@ export async function faturar(vendaId: string, userId: string | null) {
         uf: venda.uf!,
         codigoMunicipio: venda.codigoMunicipio!,
       },
-      valor: Number(venda.valorPago ?? venda.valor),
-      formaPagamento: venda.formaPagamento,
-      parcelas: venda.parcelasMax,
-      pagamentoIdExterno: venda.pagamentoIdExterno,
-      pagoEm: venda.pagoEm,
+      itens: [
+        {
+          produto: process.env.PROTHEUS_PRODUTO ?? "",
+          descricao: `Tratamento - caso ${venda.numeroCaixa}`,
+          quantidade: 1,
+          valorUnitario: Number(venda.valorPago ?? venda.valor),
+        },
+      ],
+      referencia: { numeroCaixa: venda.numeroCaixa, dentista: venda.dentistaNome },
+      pagamento: {
+        forma: venda.formaPagamento,
+        parcelas: venda.parcelasMax,
+        idTransacao: venda.pagamentoIdExterno,
+        data: venda.pagoEm,
+      },
     });
     await aplicarRespostaProtheus(venda.id, r, userId);
   } catch (error) {

@@ -34,9 +34,9 @@ test("Protheus: token OAuth2, faturamento e erro com detalhes", async () => {
   const { faturarNoProtheus, consultarFaturamento } = await import("./protheus");
 
   const r = await faturarNoProtheus({
-    idExterno: "abc", numeroCaixa: "CX1", dentistaNome: "Dra",
-    cliente: { cpf: "52998224725", nome: "Maria", cep: "01310100", logradouro: "Av", numero: "1", bairro: "B", cidade: "SP", uf: "SP", codigoMunicipio: "3550308" },
-    valor: 10, formaPagamento: "PIX", parcelas: 1,
+    idExterno: "abc", origem: "AVULSA", operacao: "VENDA",
+    cliente: { tipoPessoa: "F", documento: "52998224725", nome: "Maria", cep: "01310100", logradouro: "Av", numero: "1", bairro: "B", cidade: "SP", uf: "SP", codigoMunicipio: "3550308" },
+    itens: [{ produto: "P1", quantidade: 2, valorUnitario: 5 }],
   });
   assert.equal(r.status, "AUTORIZADA");
   assert.ok(chamadas.some((c) => c.startsWith("POST /ea/v1/directpay/faturamentos")));

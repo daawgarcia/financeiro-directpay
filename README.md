@@ -9,6 +9,8 @@ App interno para o Direct Pay (cobrança direta do paciente do dentista):
 
 Cada venda tem histórico completo de quem fez o quê.
 
+**Emissor de NF** (financeiro): emite qualquer nota pelo app, cliente PF ou PJ, vários itens, com condição de pagamento. Com boleto, o Protheus gera os títulos e o app mostra linha digitável e PDF de cada parcela.
+
 ## Perfis
 
 | Perfil | Pode |

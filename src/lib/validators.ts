@@ -64,3 +64,21 @@ export function pendenciasNf(v: DadosNf) {
   if (onlyDigits(v.codigoMunicipio).length !== 7) faltando.push("Codigo IBGE do municipio (preenchido pelo CEP)");
   return faltando;
 }
+
+export function isValidCnpj(value: string | null | undefined) {
+  const c = onlyDigits(value);
+  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  const calc = (len: number) => {
+    const pesos = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const soma = pesos.reduce((s, p, i) => s + p * Number(c[i]), 0);
+    const r = soma % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return calc(12) === Number(c[12]) && calc(13) === Number(c[13]);
+}
+
+export function formatDocumento(value: string | null | undefined) {
+  const d = onlyDigits(value);
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  return formatCpf(d);
+}

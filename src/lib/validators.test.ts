@@ -26,3 +26,9 @@ test("fluxo de status", () => {
   assert.equal(podeIr("PRE_VENDA", "FATURADO"), false);
   assert.equal(podeIr("FATURADO", "CANCELADO"), false);
 });
+
+import { isValidCnpj } from "./validators";
+test("valida CNPJ", () => {
+  assert.equal(isValidCnpj("11.222.333/0001-81"), true);
+  assert.equal(isValidCnpj("11.222.333/0001-80"), false);
+});

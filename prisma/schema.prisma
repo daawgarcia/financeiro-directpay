@@ -39,6 +39,8 @@ model User {
   updatedAt    DateTime @updatedAt
   vendas       Venda[]
   eventos      EventoVenda[]
+  notas        NotaAvulsa[]  @relation("NotasCriadas")
+  eventosNota  EventoNota[]  @relation("EventosNota")
 }
 
 model Venda {
@@ -107,4 +109,92 @@ model EventoVenda {
   user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([vendaId, createdAt])
+}
+
+enum StatusNota {
+  RASCUNHO
+  FATURANDO
+  FATURADO
+  ERRO_FATURAMENTO
+  CANCELADO
+}
+
+enum TipoPessoa {
+  F
+  J
+}
+
+/// Nota fiscal avulsa emitida pelo app (fora do fluxo Direct Pay), faturada no Protheus.
+model NotaAvulsa {
+  id                String       @id @default(cuid())
+  numeroInterno     Int          @default(autoincrement()) @unique
+  operacao          String
+  status            StatusNota   @default(RASCUNHO)
+
+  tipoPessoa        TipoPessoa
+  documento         String
+  nome              String
+  inscricaoEstadual String?
+  email             String?
+  telefone          String?
+  cep               String
+  logradouro        String
+  numero            String
+  complemento       String?
+  bairro            String
+  cidade            String
+  uf                String
+  codigoMunicipio   String
+
+  condicaoPagamento String?
+  observacoes       String?
+  valorTotal        Decimal      @db.Decimal(12, 2)
+
+  protheusCliente   String?
+  protheusLoja      String?
+  protheusPedido    String?
+  nfNumero          String?
+  nfSerie           String?
+  nfChave           String?
+  nfStatus          String?
+  nfMensagem        String?
+  boletos           Json?
+  faturadoEm        DateTime?
+
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  createdById       String
+  createdBy         User         @relation("NotasCriadas", fields: [createdById], references: [id], onDelete: Restrict)
+  itens             ItemNota[]
+  eventos           EventoNota[]
+
+  @@index([status, createdAt])
+  @@index([documento])
+}
+
+model ItemNota {
+  id            String     @id @default(cuid())
+  notaId        String
+  ordem         Int
+  produto       String
+  descricao     String?
+  quantidade    Decimal    @db.Decimal(12, 4)
+  valorUnitario Decimal    @db.Decimal(12, 2)
+  nota          NotaAvulsa @relation(fields: [notaId], references: [id], onDelete: Cascade)
+
+  @@index([notaId])
+}
+
+model EventoNota {
+  id        String     @id @default(cuid())
+  notaId    String
+  tipo      String
+  mensagem  String
+  dados     Json?
+  userId    String?
+  createdAt DateTime   @default(now())
+  nota      NotaAvulsa @relation(fields: [notaId], references: [id], onDelete: Cascade)
+  user      User?      @relation("EventosNota", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([notaId, createdAt])
 }
