@@ -86,7 +86,7 @@ export default async function VendasPage({ searchParams }: { searchParams: Searc
                       <td>{v.formaPagamento === "PIX" ? "Pix" : `Cartao ate ${v.parcelasMax}x`}</td>
                       <td><StatusBadge status={v.status} /></td>
                       <td>{v.nfNumero ?? "-"}</td>
-                      {financeiro ? <td>{v.createdBy.name}</td> : null}
+                      {financeiro ? <td>{v.origem === "CRM" ? `${v.vendedorExternoNome ?? v.vendedorExterno} · CRM` : v.createdBy.name}</td> : null}
                       <td>{v.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
                     </tr>
                   ))}

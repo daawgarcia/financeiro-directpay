@@ -7,6 +7,7 @@ export type VendaFormValues = {
   numeroCaixa?: string;
   dentistaNome?: string;
   dentistaCro?: string | null;
+  dentistaDocumento?: string | null;
   pacienteNome?: string;
   pacienteCpf?: string | null;
   pacienteEmail?: string | null;
@@ -83,6 +84,9 @@ export function VendaForm({
         </label>
         <label className="dp-label">CRO do dentista
           <input className="ea-field" name="dentistaCro" defaultValue={values.dentistaCro ?? ""} />
+        </label>
+        <label className="dp-label">CPF/CNPJ do dentista
+          <input className="ea-field" name="dentistaDocumento" defaultValue={values.dentistaDocumento ?? ""} />
         </label>
       </div>
 

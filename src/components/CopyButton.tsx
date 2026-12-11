@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = "Copiar" }: { text: string; label?: string }) {
   const [copiado, setCopiado] = useState(false);
   return (
     <button
@@ -14,7 +14,7 @@ export function CopyButton({ text }: { text: string }) {
         setTimeout(() => setCopiado(false), 2000);
       }}
     >
-      {copiado ? "Copiado" : "Copiar"}
+      {copiado ? "Copiado" : label}
     </button>
   );
 }

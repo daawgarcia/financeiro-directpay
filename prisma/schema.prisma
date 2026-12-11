@@ -48,6 +48,8 @@ model Venda {
   numeroCaixa          String
   dentistaNome         String
   dentistaCro          String?
+  /// CPF ou CNPJ do dentista (para consulta pelo documento).
+  dentistaDocumento    String?
 
   pacienteNome         String
   pacienteCpf          String?
@@ -66,6 +68,12 @@ model Venda {
   formaPagamento       FormaPagamento
   parcelasMax          Int            @default(1)
   observacoes          String?
+
+  /// APP (cadastrada no Direct Pay) ou CRM (veio do CRM comercial pela API).
+  origem               String         @default("APP")
+  /// Usuario do vendedor no CRM, quando origem = CRM.
+  vendedorExterno      String?
+  vendedorExternoNome  String?
 
   status               StatusVenda    @default(PRE_VENDA)
 
@@ -95,6 +103,9 @@ model Venda {
   @@index([status, createdAt])
   @@index([createdById, createdAt])
   @@index([numeroCaixa])
+  @@index([pacienteCpf])
+  @@index([dentistaDocumento])
+  @@index([vendedorExterno, createdAt])
 }
 
 model EventoVenda {

@@ -18,7 +18,7 @@ import { protheusMode } from "@/lib/integrations/protheus";
 import { saudeServiceMode } from "@/lib/integrations/saude-service";
 import { prisma } from "@/lib/prisma";
 import { podeEditarDados } from "@/lib/status";
-import { formatBRL, formatCpf, pendenciasNf } from "@/lib/validators";
+import { formatBRL, formatCpf, formatDocumento, pendenciasNf } from "@/lib/validators";
 
 const dt = (d?: Date | null) => (d ? d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "-");
 
@@ -59,7 +59,7 @@ export default async function VendaPage({
         <section className="dp-head">
           <div>
             <h2 style={{ color: "var(--ea-blue-900)" }}>Caixa {venda.numeroCaixa} · {venda.pacienteNome}</h2>
-            <p className="dp-muted">Cadastrada por {venda.createdBy.name} em {dt(venda.createdAt)}</p>
+            <p className="dp-muted">Cadastrada por {venda.origem === "CRM" ? `${venda.vendedorExternoNome ?? venda.vendedorExterno} (pelo CRM)` : venda.createdBy.name} em {dt(venda.createdAt)}</p>
           </div>
           <div className="dp-actions">
             <StatusBadge status={s} />
@@ -72,7 +72,7 @@ export default async function VendaPage({
             <section className="ea-card dp-section">
               <h3>Dados</h3>
               <dl className="dp-dl">
-                <dt>Dentista</dt><dd>{venda.dentistaNome}{venda.dentistaCro ? ` (CRO ${venda.dentistaCro})` : ""}</dd>
+                <dt>Dentista</dt><dd>{venda.dentistaNome}{venda.dentistaCro ? ` (CRO ${venda.dentistaCro})` : ""}{venda.dentistaDocumento ? ` · ${formatDocumento(venda.dentistaDocumento)}` : ""}</dd>
                 <dt>Valor</dt><dd>{formatBRL(venda.valor)}</dd>
                 <dt>Forma</dt><dd>{venda.formaPagamento === "PIX" ? "Pix (Caixa)" : `Cartao Saude Service, ate ${venda.parcelasMax}x`}</dd>
                 <dt>CPF</dt><dd>{venda.pacienteCpf ? formatCpf(venda.pacienteCpf) : "-"}</dd>
@@ -171,8 +171,8 @@ export default async function VendaPage({
                     <button className="ea-button ea-button-secondary" type="submit">Atualizar status da NF-e</button>
                   </form>
                 ) : null}
-                {s === "FATURADO" && protheusMode() === "api" ? (
-                  <a className="ea-link-button ea-link-secondary" href={`/api/vendas/${id}/danfe`} target="_blank">Baixar DANFE</a>
+                {s === "FATURADO" ? (
+                  <a className="ea-link-button ea-link-secondary" href={`/api/vendas/${id}/danfe`} target="_blank">Baixar DANFE (2ª via)</a>
                 ) : null}
               </div>
             </section>

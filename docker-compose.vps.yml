@@ -44,6 +44,7 @@ services:
       PROTHEUS_OPERACAO_DIRECTPAY: ${PROTHEUS_OPERACAO_DIRECTPAY:-DIRECTPAY}
       NF_OPERACOES: ${NF_OPERACOES:-}
       NF_CONDICOES: ${NF_CONDICOES:-}
+      INTEGRACAO_TOKEN: ${INTEGRACAO_TOKEN:-}
     ports:
       # So acessivel de dentro da VPS; o proxy que ja atende os outros apps encaminha o dominio para ca.
       - "127.0.0.1:3047:3000"

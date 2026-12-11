@@ -99,8 +99,8 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
                     <button className="ea-button ea-button-secondary" type="submit">Atualizar status</button>
                   </form>
                 ) : null}
-                {s === "FATURADO" && protheusMode() === "api" ? (
-                  <a className="ea-link-button ea-link-secondary" href={`/api/notas/${id}/danfe`} target="_blank">Baixar DANFE</a>
+                {s === "FATURADO" ? (
+                  <a className="ea-link-button ea-link-secondary" href={`/api/notas/${id}/danfe`} target="_blank">Baixar DANFE (2ª via)</a>
                 ) : null}
               </div>
             </section>
@@ -120,9 +120,7 @@ export default async function NotaPage({ params, searchParams }: { params: Promi
                         <td><span className="dp-code" style={{ display: "block" }}>{b.linhaDigitavel ?? "-"}</span></td>
                         <td className="dp-actions">
                           {b.linhaDigitavel ? <CopyButton text={b.linhaDigitavel} /> : null}
-                          {protheusMode() === "api" ? (
-                            <a className="ea-link-button ea-link-secondary" href={`/api/notas/${id}/boleto/${encodeURIComponent(b.parcela)}`} target="_blank">PDF</a>
-                          ) : null}
+                          <a className="ea-link-button ea-link-secondary" href={`/api/notas/${id}/boleto/${encodeURIComponent(b.parcela)}`} target="_blank">PDF (2ª via)</a>
                         </td>
                       </tr>
                     ))}

@@ -15,6 +15,7 @@ export function Topbar({ session }: { session: SessionPayload }) {
       <nav className="dp-nav">
         <Link href="/vendas">{isFinanceiro(session.role) ? "Todas as vendas" : "Minhas pre-vendas"}</Link>
         <Link href="/vendas/nova">Nova pre-venda</Link>
+        <Link href="/consulta">Consultar NF/boletos</Link>
         {isFinanceiro(session.role) ? <Link href="/notas">Notas fiscais</Link> : null}
         {session.role === "ADMIN" ? <Link href="/usuarios">Usuarios</Link> : null}
         <span className="dp-user">{session.name} · {ROLE_LABEL[session.role]}</span>

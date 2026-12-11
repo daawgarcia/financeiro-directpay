@@ -2,46 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { z } from "zod";
 import { isFinanceiro, requireSession, type SessionPayload } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { podeEditarDados } from "@/lib/status";
-import { isValidCpf, onlyDigits, parseValor } from "@/lib/validators";
+import { parseValor } from "@/lib/validators";
+import { validarVenda } from "@/lib/venda-schema";
 import { pixMode } from "@/lib/integrations/pix";
 import * as fluxo from "@/lib/vendas";
-
-const opt = z.string().trim().max(200).optional().transform((v) => (v ? v : null));
-
-const vendaSchema = z.object({
-  numeroCaixa: z.string().trim().min(1, "Informe o numero da caixa").max(50),
-  dentistaNome: z.string().trim().min(2, "Informe o dentista").max(200),
-  dentistaCro: opt,
-  pacienteNome: z.string().trim().min(3, "Informe o nome do paciente").max(200),
-  pacienteCpf: opt.refine((v) => !v || isValidCpf(v), "CPF invalido").transform((v) => (v ? onlyDigits(v) : null)),
-  pacienteEmail: opt.refine((v) => !v || z.email().safeParse(v).success, "E-mail invalido"),
-  pacienteTelefone: opt.transform((v) => (v ? onlyDigits(v) : null)),
-  cep: opt.transform((v) => (v ? onlyDigits(v) : null)),
-  logradouro: opt,
-  numero: opt,
-  complemento: opt,
-  bairro: opt,
-  cidade: opt,
-  uf: opt,
-  codigoMunicipio: opt.transform((v) => (v ? onlyDigits(v) : null)),
-  valor: z.string().transform(parseValor).refine((n) => Number.isFinite(n) && n > 0, "Valor invalido"),
-  formaPagamento: z.enum(["CARTAO", "PIX"]),
-  parcelasMax: z.coerce.number().int().min(1).max(21),
-  observacoes: z.string().trim().max(2000).optional().transform((v) => (v ? v : null)),
-});
 
 function lerForm(formData: FormData) {
   const obj: Record<string, string> = {};
   for (const [k, v] of formData.entries()) if (typeof v === "string") obj[k] = v;
-  const parsed = vendaSchema.safeParse(obj);
-  if (!parsed.success) return { erro: parsed.error.issues.map((i) => i.message).join(" · ") };
-  const data = parsed.data;
-  if (data.formaPagamento === "PIX") data.parcelasMax = 1;
-  return { data };
+  return validarVenda(obj);
 }
 
 function voltar(path: string, params: { ok?: string; erro?: string }): never {
