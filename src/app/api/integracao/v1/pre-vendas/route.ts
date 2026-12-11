@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { autorizarIntegracao } from "@/lib/integracao/auth";
-import { criarPreVendaCrm, resumoVenda } from "@/lib/integracao/pre-vendas";
+import { DENTISTA_A_DEFINIR, criarPreVendaCrm, resumoVenda } from "@/lib/integracao/pre-vendas";
 import { validarVenda } from "@/lib/venda-schema";
 
 const vendedorSchema = z.object({ usuario: z.string().trim().min(1).max(100), nome: z.string().trim().min(1).max(200) });
@@ -31,6 +31,8 @@ export async function POST(req: Request) {
   }
   const vend = vendedorSchema.safeParse(body.vendedor);
   if (!vend.success) return Response.json({ mensagem: "Informe o vendedor (usuario e nome)." }, { status: 400 });
+  // Dentista é opcional vindo do CRM: fica "A definir" até o vendedor vincular.
+  if (typeof body.dentistaNome !== "string" || !body.dentistaNome.trim()) body.dentistaNome = DENTISTA_A_DEFINIR;
   const r = validarVenda(body);
   if (r.erro) return Response.json({ mensagem: r.erro }, { status: 422 });
   const venda = await criarPreVendaCrm(r.data!, vend.data);
